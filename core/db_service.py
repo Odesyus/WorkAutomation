@@ -6,6 +6,7 @@ Merkezi Oracle Veritabanı Servisi (MERNS, CMPDB, BSCS).
 - get_imsi_by_msisdn(msisdn): BSCS DB'den MSISDN'e ait IMSI bilgisini sorgular (Thick Mode).
 """
 
+import json
 import os
 import re
 import sys
@@ -29,16 +30,55 @@ def _ensure_thick_mode():
         pass
 
 
+def _resolve_db_connection(db_id: str, default_dsn: str):
+    """
+    Öncelikli olarak DB Sorgu Merkezi'ndeki (config/db_profiles.json) bağlantı bilgilerini okur.
+    Orada kullanıcı/şifre boşsa Ayarlar'daki (local_config.json) bilgilere düşer.
+    """
+    username = ""
+    password = ""
+    dsn = default_dsn
+
+    profiles_path = os.path.join(config.CONFIG_DIR, "db_profiles.json")
+    if os.path.exists(profiles_path):
+        try:
+            with open(profiles_path, "r", encoding="utf-8") as f:
+                profiles = json.load(f)
+            if isinstance(profiles, list):
+                prof = next(
+                    (p for p in profiles if p.get("id") == db_id or p.get("config_key") == db_id),
+                    None
+                )
+                if prof:
+                    host = str(prof.get("host") or "").strip()
+                    port = int(prof.get("port") or 1521)
+                    database = str(prof.get("database") or "").strip()
+                    if host:
+                        dsn = f"{host}:{port}/{database}" if database else f"{host}:{port}"
+                    username = str(prof.get("user") or "").strip()
+                    password = str(prof.get("pass") or "")
+        except Exception as e:
+            print(f"[DB_SERVICE] db_profiles.json okuma hatası ({db_id}): {e}")
+
+    if not username or not password:
+        creds = config.get_db_credentials(db_id)
+        if not username:
+            username = creds.get("username", "")
+        if not password:
+            password = creds.get("password", "")
+
+    return username, password, dsn
+
+
 def get_Merns():
-    """MERNS veritabanından rastgele TCKN ve doğum tarihi çeker."""
-    creds = config.get_db_credentials('merns')
-    username = creds.get('username') or config.MERNS_DB.get('username', '')
-    password = creds.get('password') or config.MERNS_DB.get('password', '')
-    dsn_string = config.MERNS_DB.get('dsn', "10.248.71.115:1521/MERNIST")
+    """MERNS veritabanından rastgele TCKN ve doğum tarihi çeker (DB Sorgu Merkezi'nden okur)."""
+    username, password, dsn_string = _resolve_db_connection(
+        'merns', config.MERNS_DB.get('dsn', "10.248.71.115:1521/MERNIST")
+    )
     data = {}
 
     if not username or not password:
-        print("MERNS veritabanı kullanıcı adı veya şifresi eksik.")
+        print("MERNS veritabanı kullanıcı adı veya şifresi eksik (DB Sorgu Merkezi'nden girin).")
         return data
     try:
         with oracledb.connect(user=username, password=password, dsn=dsn_string) as connection:
@@ -65,14 +105,13 @@ def get_Merns():
 
 
 def get_OTP():
-    """CMPDB veritabanından son doğrulama SMS içerisindeki OTP kodunu döndürür."""
-    creds = config.get_db_credentials('cmpdb')
-    username = creds.get('username') or config.CMPDB_DB.get('username', '')
-    password = creds.get('password') or config.CMPDB_DB.get('password', '')
-    dsn_string = config.CMPDB_DB.get('dsn', "10.248.71.115:1521/CMPDBT")
+    """CMPDB veritabanından son doğrulama SMS içerisindeki OTP kodunu döndürür (DB Sorgu Merkezi'nden okur)."""
+    username, password, dsn_string = _resolve_db_connection(
+        'cmpdb', config.CMPDB_DB.get('dsn', "10.248.71.115:1521/CMPDBT")
+    )
 
     if not username or not password:
-        print("CMPDB kullanıcı adı veya şifresi eksik.")
+        print("CMPDB kullanıcı adı veya şifresi eksik (DB Sorgu Merkezi'nden girin).")
         return ""
     try:
         with oracledb.connect(user=username, password=password, dsn=dsn_string) as connection:
@@ -95,17 +134,16 @@ def get_OTP():
 
 
 def get_imsi_by_msisdn(msisdn):
-    """BSCS veritabanından verilen MSISDN'e karşılık gelen IMSI numarasını döndürür."""
+    """BSCS veritabanından verilen MSISDN'e karşılık gelen IMSI numarasını döndürür (DB Sorgu Merkezi'nden okur)."""
     _ensure_thick_mode()
-    creds = config.get_db_credentials('bscs')
-    username = creds.get('username') or config.BSCS_DB.get('username')
-    password = creds.get('password') or config.BSCS_DB.get('password')
-    dsn_string = config.BSCS_DB.get('dsn', "10.132.3.46:1535/BSPR")
+    username, password, dsn_string = _resolve_db_connection(
+        'bscs', config.BSCS_DB.get('dsn', "10.132.3.46:1535/BSPR")
+    )
 
     if not username or not password:
         return {
             'success': False,
-            'error': 'BSCS Veritabanı kullanıcı adı veya şifresi ayarlanmamış. Lütfen Ayarlar sayfasından girin.'
+            'error': 'BSCS Veritabanı kullanıcı adı veya şifresi ayarlanmamış. Lütfen DB Sorgu Merkezi veya Ayarlar sayfasından girin.'
         }
 
     try:

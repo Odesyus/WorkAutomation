@@ -74,40 +74,16 @@
                     </div>
                 </div>
 
-                <!-- Gelişmiş DB (CMPDB / MERNS) - Katlanabilir -->
-                <details style="background: var(--bg-hover, rgba(255,255,255,0.02)); border: 1px dashed var(--border-color); border-radius: 8px; padding: 12px; margin-bottom: 20px;">
-                    <summary style="cursor: pointer; font-size: 0.9rem; font-weight: 600; color: var(--text-muted);">
-                        <i class="fas fa-sliders-h"></i> Gelişmiş Veritabanı Kullanıcıları (CMPDB & MERNS)
-                    </summary>
-                    <div style="margin-top: 14px;">
-                        <div class="form-group" style="margin-bottom: 10px;">
-                            <label for="cmpdb_user">CMPDB Kullanıcı Adı</label>
-                            <input type="text" id="cmpdb_user" name="cmpdb_user" value="{{ local_cfg.db.cmpdb.username if local_cfg.db and local_cfg.db.cmpdb else '' }}" placeholder="Kullanıcı Adı">
-                        </div>
-                        <div class="form-group" style="margin-bottom: 14px;">
-                            <label for="cmpdb_pass">CMPDB Şifre</label>
-                            <div class="password-wrapper">
-                                <input type="password" id="cmpdb_pass" name="cmpdb_pass" value="{{ local_cfg.db.cmpdb.password if local_cfg.db and local_cfg.db.cmpdb else '' }}" placeholder="Şifre">
-                                <button type="button" class="toggle-password" onclick="togglePasswordVisibility('cmpdb_pass', this)" title="Şifreyi Göster/Gizle" tabindex="-1">
-                                    <i class="fas fa-eye"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="form-group" style="margin-bottom: 10px;">
-                            <label for="merns_user">MERNS Kullanıcı Adı</label>
-                            <input type="text" id="merns_user" name="merns_user" value="{{ local_cfg.db.merns.username if local_cfg.db and local_cfg.db.merns else '' }}" placeholder="Kullanıcı Adı">
-                        </div>
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label for="merns_pass">MERNS Şifre</label>
-                            <div class="password-wrapper">
-                                <input type="password" id="merns_pass" name="merns_pass" value="{{ local_cfg.db.merns.password if local_cfg.db and local_cfg.db.merns else '' }}" placeholder="Şifre">
-                                <button type="button" class="toggle-password" onclick="togglePasswordVisibility('merns_pass', this)" title="Şifreyi Göster/Gizle" tabindex="-1">
-                                    <i class="fas fa-eye"></i>
-                                </button>
-                            </div>
-                        </div>
+                <!-- CMPDB / MERNS yönetimi artık DB Sorgu Merkezi'nde -->
+                <div style="background: rgba(56, 189, 248, 0.06); border: 1px dashed rgba(56, 189, 248, 0.35); border-radius: 8px; padding: 12px 14px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                    <div style="font-size: 0.84rem; color: var(--text-muted);">
+                        <i class="fas fa-database" style="color: #38bdf8; margin-right: 6px;"></i>
+                        <strong>CMPDB, MERNS</strong> ve diğer veritabanı bilgileri artık <strong>DB Sorgu Merkezi</strong> üzerinden yönetilir (aktivasyon doğrudan oradan çeker).
                     </div>
-                </details>
+                    <a href="/db-console" class="btn btn-secondary btn-sm" style="text-decoration: none; white-space: nowrap;">
+                        <i class="fas fa-arrow-right"></i> DB Sorgu Merkezi
+                    </a>
+                </div>
 
                 <div class="form-actions">
                     <button type="button" class="btn btn-primary btn-lg" id="btn-save-settings" onclick="saveSettings()">
@@ -216,14 +192,6 @@
                 bscs: {
                     username: document.getElementById('bscs_user').value.trim(),
                     password: document.getElementById('bscs_pass').value.trim()
-                },
-                cmpdb: {
-                    username: document.getElementById('cmpdb_user').value.trim(),
-                    password: document.getElementById('cmpdb_pass').value.trim()
-                },
-                merns: {
-                    username: document.getElementById('merns_user').value.trim(),
-                    password: document.getElementById('merns_pass').value.trim()
                 }
             },
             testportal: {
