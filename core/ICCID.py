@@ -70,6 +70,21 @@ def add_user(name, domain_user, password):
     return new_item
 
 
+def update_user_password(user_id, new_password):
+    """Verilen ID'ye sahip kullanıcının şifresini günceller ve users.json'a kaydeder."""
+    users_map = load_users()
+    uid = int(user_id)
+    if uid not in users_map:
+        return None
+    users_map[uid]["Password"] = new_password.strip()
+    items = [
+        {"id": u["Id"], "name": u["Name"], "user": u["User"], "password": u["Password"]}
+        for u in users_map.values()
+    ]
+    save_users_list(items)
+    return users_map[uid]
+
+
 def delete_user(user_id):
     """Verilen ID'ye sahip kullanıcıyı siler ve users.json'ı günceller."""
     users_map = load_users()
@@ -185,16 +200,15 @@ def get_ICCID(playwright: Playwright, user_id: int = None):
     page = context.new_page()
     try:
         tp_url = config.URLS.get('testportal', 'https://testportal')
-        page.goto(f"{tp_url}/Login.aspx", timeout=DEFAULT_TIMEOUT)
+        page.goto(f"{tp_url}/Login.aspx", wait_until="domcontentloaded", timeout=DEFAULT_TIMEOUT)
         page.get_by_role("textbox", name="Domain ID").click()
         page.get_by_role("textbox", name="Domain ID").fill(aktif_user['User'])
-        page.get_by_role("textbox", name="Domain ID").press("Tab")
         page.get_by_role("textbox", name="******").fill(aktif_user['Password'])
-        page.get_by_role("textbox", name="******").press("Enter")
-        expect(page.locator("[id=bilgilendirme]")).to_be_visible(timeout=DEFAULT_TIMEOUT)
+        page.get_by_role("textbox", name="******").press("Enter", no_wait_after=True)
+        expect(page.locator("[id=bilgilendirme]")).to_be_visible(timeout=15000)
 
-        page.goto(f"{tp_url}/Talepler/TestHattiTemizleme.aspx", timeout=DEFAULT_TIMEOUT)
-        page.wait_for_load_state("networkidle", timeout=DEFAULT_TIMEOUT)
+        page.goto(f"{tp_url}/Talepler/TestHattiTemizleme.aspx", wait_until="domcontentloaded", timeout=DEFAULT_TIMEOUT)
+        page.locator("#BodyCenter_temizleme").wait_for(state="attached", timeout=20000)
 
         # Sanal ve Fiziksel ağaçlarındaki tüm grupları (POS/PRE başlıklarıyla birlikte) oku
         data.extend(_parse_tree(page, "BodyCenter_treeSanalHat", aktif_user['Name'], "Sanal"))

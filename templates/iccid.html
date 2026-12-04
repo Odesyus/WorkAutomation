@@ -57,11 +57,12 @@
                 <option value="Pre">Faturasız (Pre)</option>
             </select>
 
-            <!-- 3. Temiz / Kirli / Tümü Filtresi -->
-            <select id="filter-status" onchange="onFilterChange()" title="Durum Filtresi" style="width: auto; min-width: 150px;">
+            <!-- 3. Temiz / Kirli / Temizlemede / Tümü Filtresi -->
+            <select id="filter-status" onchange="onFilterChange()" title="Durum Filtresi" style="width: auto; min-width: 155px;">
                 <option value="all">Durum: Tümü</option>
                 <option value="clean">Sadece Temiz</option>
                 <option value="dirty">Sadece Kirli</option>
+                <option value="cleaning">Temizlemede</option>
                 <option value="pending">Kontrol Edilmemiş</option>
             </select>
 
@@ -230,6 +231,12 @@
         return [...selectedMsisdns].filter(m => visibleSet.has(String(m)));
     }
 
+    function isItemCleaning(item) {
+        if (!item) return false;
+        if (item.status === 'clean') return false;
+        return item.status === 'cleaning' || Boolean(item.next_check_at);
+    }
+
     function updateSelectionUI() {
         const visibleSelected = getVisibleSelectedMsisdns();
         const count = visibleSelected.length;
@@ -252,9 +259,10 @@
         }
 
         const cleanCount = iccidData.filter(x => x.status === 'clean').length;
-        const dirtyCount = iccidData.filter(x => x.status === 'dirty').length;
+        const cleaningCount = iccidData.filter(x => isItemCleaning(x)).length;
+        const dirtyCount = iccidData.filter(x => x.status === 'dirty' && !isItemCleaning(x)).length;
         document.getElementById('iccid-count').textContent =
-            `${iccidData.length} kayıt listeleniyor (Seçili: ${count} | Temiz: ${cleanCount}, Kirli: ${dirtyCount})`;
+            `${iccidData.length} kayıt listeleniyor (Seçili: ${count} | Temiz: ${cleanCount}, Kirli: ${dirtyCount}, Temizlemede: ${cleaningCount})`;
     }
 
     function onRowSelectChange(msisdn, isChecked) {
@@ -301,7 +309,8 @@
             if (typeFilter !== 'all' && item.type !== typeFilter) return false;
             if (pospreFilter !== 'all' && (item.pos_pre || '-') !== pospreFilter) return false;
             if (statusFilter !== 'all') {
-                const st = item.status || 'pending';
+                const inCleaning = isItemCleaning(item);
+                const st = inCleaning ? 'cleaning' : (item.status || 'pending');
                 if (statusFilter !== st) return false;
             }
             if (searchQuery) {
@@ -375,21 +384,22 @@
 
     function buildStatusBadgeHtml(status, cleanedAt, nextCheckAt) {
         let html = '';
+        const inCleaning = (status !== 'clean') && (status === 'cleaning' || Boolean(nextCheckAt));
+
         if (status === 'clean') {
             html = '<span class="badge badge-success"><i class="fas fa-check"></i> Temiz</span>';
+        } else if (inCleaning) {
+            html = '<span class="badge badge-warning"><i class="fas fa-broom"></i> Temizlemede</span>';
+            if (nextCheckAt) {
+                const timeStr = nextCheckAt.length >= 16 ? nextCheckAt.substring(11, 16) : nextCheckAt;
+                html += `<div style="margin-top:4px;"><span class="text-muted" title="TestPortal temizlik job'ı sonrası otomatik kontrol: ${escapeHtml(nextCheckAt)}" style="font-size:10.5px;"><i class="far fa-clock"></i> Kontrol: ${escapeHtml(timeStr)}</span></div>`;
+            }
         } else if (status === 'dirty') {
             html = '<span class="badge badge-danger"><i class="fas fa-times"></i> Kirli</span>';
         } else if (status === 'unknown') {
             html = '<span class="badge badge-warning"><i class="fas fa-question"></i> Belirsiz</span>';
         } else {
             html = '<span class="badge badge-pending">Beklemede</span>';
-        }
-
-        if (nextCheckAt && status !== 'clean') {
-            const timeStr = nextCheckAt.length >= 16 ? nextCheckAt.substring(11, 16) : nextCheckAt;
-            html += `<div style="margin-top:4px;"><span class="badge badge-warning" title="TestPortal temizlik job'ı sonrası otomatik kontrol: ${escapeHtml(nextCheckAt)}" style="font-size:10px;"><i class="fas fa-broom"></i> Temizlikte (Kontrol: ${escapeHtml(timeStr)})</span></div>`;
-        } else if (cleanedAt && status !== 'clean') {
-            html += `<div style="margin-top:4px;"><span class="badge badge-warning" title="Temizleme talebi gönderildi: ${escapeHtml(cleanedAt)}" style="font-size:10px;"><i class="fas fa-broom"></i> Temizlikte</span></div>`;
         }
         return html;
     }
@@ -589,20 +599,28 @@
             if (res.success && res.data) {
                 const cleaned = res.data.cleaned || [];
                 const notFound = res.data.not_found || [];
+                const portalMessages = res.data.portal_messages || [];
+                const loginErrors = res.data.login_errors || [];
                 const nowStr = new Date().toLocaleString('tr-TR');
 
                 allLoadedLines.forEach(item => {
                     if (cleaned.includes(String(item.msisdn))) {
+                        item.status = 'cleaning';
                         item.cleaned_at = nowStr;
                     }
                 });
 
                 await refreshCachedLinesSilent();
-                let msg = `${cleaned.length} hat başarıyla temizliğe gönderildi!`;
+                let msg = portalMessages.length > 0
+                    ? `TestPortal Onayı: ${portalMessages.join(' | ')}`
+                    : `${cleaned.length} hat başarıyla temizliğe gönderildi!`;
                 if (notFound.length > 0) {
                     msg += ` (Bulunamayan: ${notFound.join(', ')})`;
                 }
                 showToast(msg, 'success');
+                if (loginErrors.length > 0) {
+                    showToast(`Uyarı: ${loginErrors.join(' | ')}`, 'warning');
+                }
             } else {
                 showToast(res.error || 'Temizleme talebi gönderilemedi.', 'error');
             }

@@ -2,4 +2,6 @@ flask>=3.0
 playwright
 oracledb
 paramiko
+pymysql
+pymssql
 requests

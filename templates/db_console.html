@@ -1,0 +1,1020 @@
+{% extends "base.html" %}
+{% block title %}DB Sorgu Merkezi - Otomasyon{% endblock %}
+{% block page_title %}DB Sorgu & Yönetim Merkezi (Oracle / MySQL / MSSQL){% endblock %}
+
+{% block content %}
+<style>
+  .db-layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 1.1rem;
+    height: calc(100vh - 125px);
+    min-height: 660px;
+  }
+  @media (max-width: 980px) {
+    .db-layout { grid-template-columns: 1fr; height: auto; }
+  }
+  .db-sidebar { display: flex; flex-direction: column; overflow: hidden; }
+  .db-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 4px;
+  }
+  .db-card {
+    width: 100%;
+    text-align: left;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    color: var(--text-primary, #e2e8f0);
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+  .db-card:hover {
+    background: rgba(0, 212, 255, 0.08);
+    border-color: rgba(0, 212, 255, 0.3);
+  }
+  .db-card.active {
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.16), rgba(99, 102, 241, 0.16));
+    border-color: rgba(0, 212, 255, 0.55);
+    box-shadow: 0 0 12px rgba(0, 212, 255, 0.12);
+  }
+  .db-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  .db-card-name {
+    font-size: 0.83rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .db-type-pill {
+    font-size: 0.62rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 5px;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+  .db-type-oracle { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.38); }
+  .db-type-mysql  { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.38); }
+  .db-type-mssql  { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.38); }
+  .db-sync-pill   { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); font-size: 0.61rem; padding: 1px 5px; border-radius: 4px; }
+
+  .db-card-sub {
+    font-size: 0.69rem;
+    font-family: 'Consolas', monospace;
+    color: #7dd3fc;
+    opacity: 0.9;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .db-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 5px;
+    gap: 4px;
+  }
+  .mini-icon-btn {
+    padding: 3px 6px;
+    font-size: 0.68rem;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(15, 23, 42, 0.65);
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .mini-icon-btn:hover { background: rgba(56, 189, 248, 0.2); border-color: rgba(56, 189, 248, 0.5); color: #fff; }
+  .mini-icon-btn.danger:hover { background: rgba(239, 68, 68, 0.25); border-color: rgba(239, 68, 68, 0.6); color: #fca5a5; }
+
+  .db-main {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .scripts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+    gap: 7px;
+    max-height: 145px;
+    overflow-y: auto;
+    padding-right: 3px;
+  }
+  .script-card {
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1.5px solid rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    transition: all 0.14s ease;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .script-card:hover { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.07); }
+  .script-card.selected { border-color: #00d4ff; background: rgba(0, 212, 255, 0.12); box-shadow: 0 0 10px rgba(0, 212, 255, 0.14); }
+  .script-card-title {
+    font-size: 0.79rem;
+    font-weight: 600;
+    color: #f1f5f9;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 5px;
+    margin-bottom: 3px;
+  }
+  .script-card-desc { font-size: 0.7rem; color: #94a3b8; line-height: 1.28; margin-bottom: 5px; }
+  .tag-pill { font-size: 0.62rem; padding: 1px 6px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
+  .tag-read  { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .tag-write { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+  .tag-param { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+
+  .ctrl-input {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    padding: 7px 10px;
+    color: #f8fafc;
+    font-size: 0.81rem;
+    outline: none;
+  }
+  .ctrl-input:focus { border-color: #00d4ff; box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.18); }
+
+  .sql-editor-box {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sql-textarea {
+    width: 100%;
+    min-height: 78px;
+    max-height: 145px;
+    resize: vertical;
+    background: #070b14;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 9px;
+    padding: 9px 12px;
+    color: #e2e8f0;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    outline: none;
+  }
+  .sql-textarea:focus { border-color: #00d4ff; }
+
+  .result-card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #070b14;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 12px;
+    min-height: 220px;
+  }
+  .result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 13px;
+    background: rgba(15, 23, 42, 0.95);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .result-body {
+    flex: 1;
+    overflow: auto;
+    padding: 0;
+  }
+  .db-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 0.77rem;
+  }
+  .db-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #0f172a;
+    color: #7dd3fc;
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+    white-space: nowrap;
+  }
+  .db-table tbody td {
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    color: #e2e8f0;
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .db-table tbody tr:hover td { background: rgba(56, 189, 248, 0.08); }
+  .db-null { color: #64748b; font-style: italic; }
+
+  .dbms-box {
+    margin: 10px 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: #a7f3d0;
+    font-family: 'Consolas', monospace;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+  }
+  .err-box {
+    margin: 12px;
+    padding: 12px 14px;
+    border-radius: 9px;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+    font-family: 'Consolas', monospace;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+  }
+
+  /* Modals */
+  .db-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.76);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    padding: 16px;
+  }
+  .db-modal-backdrop.open { display: flex; }
+  .db-modal {
+    width: 100%;
+    max-width: 560px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #0f172a;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  }
+  .db-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .db-modal-header h3 { margin: 0; font-size: 1rem; color: #f1f5f9; }
+  .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .form-field label { font-size: 0.76rem; color: #94a3b8; font-weight: 500; }
+  .form-hint { font-size: 0.71rem; color: #7dd3fc; margin-top: 2px; }
+  .chk-row { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #cbd5e1; margin: 6px 0; cursor: pointer; }
+  .db-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); }
+</style>
+
+<div class="db-layout">
+  <!-- SOL: VERİTABANLARI -->
+  <div class="card db-sidebar" style="padding: 12px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+      <span style="font-size:0.86rem; font-weight:700; color:#e2e8f0;">
+        <i class="fa-solid fa-database" style="color:#00d4ff; margin-right:6px;"></i>Veritabanları
+      </span>
+      <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="openDbModal(null)">
+        <i class="fa-solid fa-plus"></i> Yeni DB
+      </button>
+    </div>
+    <div id="dbList" class="db-list"></div>
+  </div>
+
+  <!-- SAĞ: HAZIR SCRİPTLER + SQL EDİTÖRÜ + SONUÇ -->
+  <div class="db-main">
+    <!-- ÜST PANEL: SEÇİLİ DB & SCRİPTLER -->
+    <div class="card" style="padding: 12px 14px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+        <div>
+          <h3 id="selectedDbTitle" style="margin:0; font-size:0.96rem; color:#f8fafc;">Veritabanı Seçin</h3>
+          <div id="selectedDbMeta" style="font-size:0.74rem; color:#94a3b8; margin-top:2px;"></div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btnTestConn" class="btn btn-secondary btn-sm" onclick="testCurrentDb()" title="Bu veritabanına bağlantıyı test et">
+            <i class="fa-solid fa-plug-circle-check"></i> Bağlantıyı Test Et
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="editCurrentDb()" title="IP, Port, Service Name, Kullanıcı Adı ve Şifre düzenle">
+            <i class="fa-solid fa-gear"></i> DB Ayarları
+          </button>
+          <button class="btn btn-primary btn-sm" onclick="openScriptModal(null)" title="Bu veritabanına yeni hazır SQL scripti ekle">
+            <i class="fa-solid fa-plus"></i> Yeni Script Ekle
+          </button>
+        </div>
+      </div>
+
+      <div id="scriptsGrid" class="scripts-grid"></div>
+
+      <!-- PARAMETRE + SQL EDİTÖRÜ -->
+      <div class="sql-editor-box" style="margin-top:9px; padding-top:9px; border-top:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div id="dbParamWrap" style="display:none; flex:1; min-width:220px;">
+            <input type="text" id="dbParamInput" name="db_param_nofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" class="ctrl-input" style="width:100%;" placeholder="Parametre / MSISDN / TCKN giriniz..." onkeydown="if(event.key==='Enter') runSelectedOrEditorSql()" />
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-left:auto;">
+            <button id="btnRunSql" class="btn btn-primary btn-sm" onclick="runSelectedOrEditorSql()">
+              <i class="fa-solid fa-play"></i> Sorguyu Çalıştır (Ctrl+Enter)
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="saveEditorAsScript()" title="Aşağıdaki SQL'i yeni hazır script olarak kaydet">
+              <i class="fa-solid fa-bookmark"></i> Script Olarak Kaydet
+            </button>
+          </div>
+        </div>
+        <textarea id="sqlEditor" class="sql-textarea" placeholder="Hazır bir script seçebilir veya buraya doğrudan SQL yazıp Ctrl+Enter ile çalıştırabilirsiniz..." onkeydown="if(event.ctrlKey && event.key==='Enter'){ event.preventDefault(); runSelectedOrEditorSql(); }"></textarea>
+      </div>
+    </div>
+
+    <!-- ALT PANEL: SONUÇ TABLOSU -->
+    <div class="result-card">
+      <div class="result-header">
+        <div style="display:flex; align-items:center; gap:8px; font-size:0.8rem;">
+          <i id="resStatusIcon" class="fa-solid fa-circle-info" style="color:#38bdf8;"></i>
+          <span id="resStatusText" style="color:#cbd5e1;">Sorgu çalıştırılmadı — Bir script seçip çalıştırın</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <input type="search" id="resSearchInput" name="db_res_search_nofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" class="ctrl-input" style="padding:4px 9px; font-size:0.75rem; width:165px;" placeholder="Sonuçta ara..." oninput="renderResultTable()" />
+          <button class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="clearResultView()">
+            <i class="fa-solid fa-eraser"></i> Temizle
+          </button>
+          <button id="btnExportCsv" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="downloadCsv()" disabled>
+            <i class="fa-solid fa-file-csv"></i> CSV
+          </button>
+          <button id="btnExportAlm" class="btn btn-success btn-sm" style="padding:4px 10px; font-size:0.74rem;" onclick="downloadAlm()" disabled>
+            <i class="fa-solid fa-file-arrow-down"></i> ALM Kanıtı (.txt)
+          </button>
+        </div>
+      </div>
+      <div id="resultBody" class="result-body">
+        <div style="padding:18px; color:#7dd3fc; font-family:'Consolas', monospace; font-size:0.8rem;">
+          » Sol menüden bir veritabanı seçin (BSCS, CMPDB, MERNS, Argela MySQL, CMAS, BTK JRT, RBT MSSQL vb.).<br>
+          » BSCS, CMPDB ve MERNS giriş bilgileriniz Ayarlar sayfasıyla otomatik senkron çalışır.<br>
+          » Hazır scriptleri tek tıkla çalıştırabilir, yeni DB veya SQL scripti ekleyebilirsiniz.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 1: VERİTABANI EKLE / DÜZENLE -->
+<div id="dbModal" class="db-modal-backdrop" onclick="if(event.target===this) closeDbModal()">
+  <div class="db-modal">
+    <div class="db-modal-header">
+      <h3 id="dbModalTitle"><i class="fa-solid fa-database" style="color:#00d4ff; margin-right:6px;"></i>Veritabanı Düzenle</h3>
+      <button class="mini-icon-btn" onclick="closeDbModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <input type="hidden" id="dbFormId" />
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Veritabanı Adı *</label>
+        <input type="text" id="dbFormName" autocomplete="off" class="ctrl-input" placeholder="Örn: Argela DB (ACR/SCT)" />
+      </div>
+      <div class="form-field">
+        <label>DB Türü *</label>
+        <select id="dbFormType" class="ctrl-input" onchange="onDbTypeChange()">
+          <option value="oracle">Oracle</option>
+          <option value="mysql">MySQL / MariaDB</option>
+          <option value="mssql">Microsoft SQL Server (MSSQL)</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Sunucu IP (Host) *</label>
+        <input type="text" id="dbFormHost" autocomplete="off" class="ctrl-input" placeholder="Örn: 10.248.98.51" />
+      </div>
+      <div class="form-field">
+        <label>Port *</label>
+        <input type="number" id="dbFormPort" class="ctrl-input" value="1521" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Service Name / Database / Schema</label>
+        <input type="text" id="dbFormDatabase" autocomplete="off" class="ctrl-input" placeholder="Örn: BSPR, CMPDBT, acr_pcfs_db" />
+      </div>
+      <div class="form-field">
+        <label>Kısa Etiket (Opsiyonel)</label>
+        <input type="text" id="dbFormBadge" autocomplete="off" class="ctrl-input" placeholder="Örn: 10.132.3.46:1535/BSPR" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Kullanıcı Adı</label>
+        <input type="text" id="dbFormUser" name="db_cfg_user_nofill" autocomplete="off" class="ctrl-input" placeholder="DB kullanıcı adı" />
+      </div>
+      <div class="form-field">
+        <label>Şifre</label>
+        <div style="display:flex; gap:5px;">
+          <input type="password" id="dbFormPass" name="db_cfg_pass_nofill" autocomplete="new-password" class="ctrl-input" style="flex:1;" placeholder="DB şifresi" />
+          <button type="button" class="mini-icon-btn" onclick="togglePass('dbFormPass')"><i class="fa-solid fa-eye"></i></button>
+        </div>
+      </div>
+    </div>
+    <div class="form-field">
+      <label>Açıklama</label>
+      <input type="text" id="dbFormDesc" autocomplete="off" class="ctrl-input" placeholder="Kısa açıklama" />
+    </div>
+    <label id="oracleThickRow" class="chk-row">
+      <input type="checkbox" id="dbFormThick" />
+      <span>Oracle Thick Mode kullan (Instant Client 19.25 — BSCS gibi eski Oracle sunucuları için)</span>
+    </label>
+    <div class="db-modal-footer">
+      <button class="btn btn-secondary btn-sm" onclick="closeDbModal()">İptal</button>
+      <button class="btn btn-primary btn-sm" onclick="saveDbForm()"><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: SQL SCRİPT EKLE / DÜZENLE -->
+<div id="scriptModal" class="db-modal-backdrop" onclick="if(event.target===this) closeScriptModal()">
+  <div class="db-modal">
+    <div class="db-modal-header">
+      <h3 id="scModalTitle"><i class="fa-solid fa-code" style="color:#00d4ff; margin-right:6px;"></i>SQL Script Ekle / Düzenle</h3>
+      <button class="mini-icon-btn" onclick="closeScriptModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <input type="hidden" id="scFormId" />
+    <div class="form-field">
+      <label>Script Adı *</label>
+      <input type="text" id="scFormName" autocomplete="off" class="ctrl-input" placeholder="Örn: MSISDN ile Abone Sorgula" />
+    </div>
+    <div class="form-field">
+      <label>Açıklama</label>
+      <input type="text" id="scFormDesc" autocomplete="off" class="ctrl-input" placeholder="Bu sorgu ne kontrol eder?" />
+    </div>
+    <div class="form-field">
+      <label>SQL Sorgusu *</label>
+      <textarea id="scFormSql" class="sql-textarea" style="min-height:110px;" placeholder="SELECT * FROM tablo WHERE MSISDN = '{RAW_MSISDN}'"></textarea>
+      <div class="form-hint">
+        Parametre yer tutucuları: <code>{MSISDN}</code> (10 hane: 5XXXXXXXXX), <code>{RAW_MSISDN}</code> (12 hane: 905XXXXXXXXX), <code>{PARAM}</code> (olduğu gibi), <code>{TCKN}</code>. Parametre gerekmiyorsa direkt SQL yazın.
+      </div>
+    </div>
+    <label class="chk-row">
+      <input type="checkbox" id="scFormNeedsParam" onchange="toggleParamPhWrap()" />
+      <span>Bu script parametre kutusu ister (MSISDN / TCKN / ID vb.)</span>
+    </label>
+    <div id="scFormPhWrap" class="form-field" style="display:none; margin-top:4px;">
+      <label>Parametre Kutusu İpucu Metni</label>
+      <input type="text" id="scFormPh" autocomplete="off" class="ctrl-input" placeholder="Örn: 5538173148 (MSISDN)" />
+    </div>
+    <div class="db-modal-footer">
+      <button class="btn btn-secondary btn-sm" onclick="closeScriptModal()">İptal</button>
+      <button class="btn btn-primary btn-sm" onclick="saveScriptForm()"><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let PROFILES = {{ profiles | tojson }};
+  let selectedDbId = PROFILES.length ? PROFILES[0].id : null;
+  let selectedScriptId = null;
+  let lastResult = null;
+
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getSelectedDb() {
+    return PROFILES.find(p => p.id === selectedDbId) || null;
+  }
+
+  function getSelectedScript() {
+    const db = getSelectedDb();
+    if (!db) return null;
+    return (db.scripts || []).find(s => s.id === selectedScriptId) || null;
+  }
+
+  function renderDbList() {
+    const box = document.getElementById('dbList');
+    if (!PROFILES.length) {
+      box.innerHTML = '<div style="color:#94a3b8; font-size:0.8rem; padding:12px;">Henüz veritabanı yok. "+ Yeni DB" ile ekleyin.</div>';
+      return;
+    }
+    box.innerHTML = PROFILES.map(p => {
+      const active = p.id === selectedDbId;
+      const tCls = p.db_type === 'mysql' ? 'db-type-mysql' : (p.db_type === 'mssql' ? 'db-type-mssql' : 'db-type-oracle');
+      return `
+        <div class="db-card ${active ? 'active' : ''}" onclick="selectDb('${p.id}')">
+          <div class="db-card-top">
+            <span class="db-card-name">
+              <i class="fa-solid ${escHtml(p.icon || 'fa-database')}" style="color:#00d4ff;"></i>
+              <span>${escHtml(p.name)}</span>
+            </span>
+            <span class="db-type-pill ${tCls}">${escHtml(p.db_type)}</span>
+          </div>
+          <div class="db-card-sub">${escHtml(p.badge || (p.host ? p.host + ':' + p.port : '-'))}</div>
+          <div class="db-card-actions">
+            <div>${p.config_key ? '<span class="db-sync-pill"><i class="fa-solid fa-link"></i> Ayarlar Senkron</span>' : ''}</div>
+            <div style="display:flex; gap:4px;">
+              <button class="mini-icon-btn" title="DB Ayarlarını Düzenle" onclick="event.stopPropagation(); openDbModal('${p.id}')"><i class="fa-solid fa-pen"></i></button>
+              <button class="mini-icon-btn danger" title="DB Sil" onclick="event.stopPropagation(); deleteDb('${p.id}')"><i class="fa-solid fa-trash"></i></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function selectDb(dbId) {
+    const prevId = selectedDbId;
+    const isSwitching = Boolean(prevId && prevId !== dbId);
+    selectedDbId = dbId;
+    const db = getSelectedDb();
+    if (db && db.scripts && db.scripts.length) {
+      if (!db.scripts.some(s => s.id === selectedScriptId)) {
+        selectedScriptId = db.scripts[0].id;
+      }
+    } else {
+      selectedScriptId = null;
+    }
+    if (isSwitching) {
+      clearResultView(db ? db.name : '');
+    }
+    renderDbList();
+    renderSelectedDb();
+  }
+
+  function renderSelectedDb() {
+    const db = getSelectedDb();
+    const titleEl = document.getElementById('selectedDbTitle');
+    const metaEl = document.getElementById('selectedDbMeta');
+    const gridEl = document.getElementById('scriptsGrid');
+
+    if (!db) {
+      titleEl.textContent = 'Veritabanı Seçilmedi';
+      metaEl.textContent = '';
+      gridEl.innerHTML = '';
+      return;
+    }
+
+    titleEl.innerHTML = `<i class="fa-solid ${escHtml(db.icon || 'fa-database')}" style="color:#00d4ff; margin-right:6px;"></i>${escHtml(db.name)}`;
+    const userInfo = db.user ? db.user : '(Kullanıcı girilmedi — DB Ayarları\'ndan ekleyin)';
+    metaEl.innerHTML = `<code style="color:#7dd3fc;">${escHtml(db.host || '-')}:${db.port || ''}${db.database ? '/' + escHtml(db.database) : ''}</code> &nbsp;|&nbsp; Kullanıcı: <code style="color:#cbd5e1;">${escHtml(userInfo)}</code>`;
+
+    const scripts = db.scripts || [];
+    if (!scripts.length) {
+      gridEl.innerHTML = `<div style="grid-column:1/-1; padding:12px; color:#94a3b8; font-size:0.78rem; border:1px dashed rgba(255,255,255,0.12); border-radius:9px;">
+        Bu veritabanında henüz hazır script yok. "+ Yeni Script Ekle" ile ekleyebilir veya aşağıdaki editöre doğrudan SQL yazabilirsiniz.
+      </div>`;
+    } else {
+      gridEl.innerHTML = scripts.map(s => {
+        const isSel = s.id === selectedScriptId;
+        return `
+          <div class="script-card ${isSel ? 'selected' : ''}" onclick="selectScript('${s.id}')">
+            <div>
+              <div class="script-card-title">
+                <span>${escHtml(s.name)}</span>
+                <div style="display:flex; gap:4px; flex-shrink:0;">
+                  <button class="mini-icon-btn" title="Scripti Düzenle" onclick="event.stopPropagation(); openScriptModal('${s.id}')"><i class="fa-solid fa-pen"></i></button>
+                  <button class="mini-icon-btn danger" title="Scripti Sil" onclick="event.stopPropagation(); deleteScript('${s.id}')"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>
+              <div class="script-card-desc">${escHtml(s.desc || '')}</div>
+            </div>
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              ${s.needs_param ? '<span class="tag-pill tag-param">Parametreli</span>' : ''}
+              <span class="tag-pill ${s.is_write ? 'tag-write' : 'tag-read'}">${s.is_write ? 'YAZMA / DML' : 'SELECT'}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    syncEditorFromSelectedScript();
+  }
+
+  function selectScript(scId) {
+    selectedScriptId = scId;
+    renderSelectedDb();
+  }
+
+  function syncEditorFromSelectedScript() {
+    const sc = getSelectedScript();
+    const paramWrap = document.getElementById('dbParamWrap');
+    const paramInput = document.getElementById('dbParamInput');
+    const editor = document.getElementById('sqlEditor');
+
+    if (sc) {
+      editor.value = sc.sql || '';
+      if (sc.needs_param) {
+        paramWrap.style.display = 'block';
+        paramInput.placeholder = sc.param_placeholder || 'Parametre / MSISDN / TCKN giriniz...';
+      } else {
+        paramWrap.style.display = 'none';
+        paramInput.value = '';
+      }
+    } else {
+      paramWrap.style.display = 'none';
+      paramInput.value = '';
+    }
+  }
+
+  // ===================== BAĞLANTI TESTİ & SORGU ÇALIŞTIRMA =====================
+
+  async function testCurrentDb() {
+    const db = getSelectedDb();
+    if (!db) return;
+    const btn = document.getElementById('btnTestConn');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Test ediliyor...';
+    try {
+      const resp = await fetch(`/api/db/test/${db.id}`, { method: 'POST' });
+      const json = await resp.json();
+      if (json.success) {
+        showToast(json.message || 'Bağlantı başarılı!', 'success');
+      } else {
+        showToast(json.error || 'Bağlantı başarısız!', 'error');
+      }
+    } catch (e) {
+      showToast('Test hatası: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  async function runSelectedOrEditorSql() {
+    const db = getSelectedDb();
+    if (!db) return;
+    const sc = getSelectedScript();
+    const sqlText = document.getElementById('sqlEditor').value.trim();
+    const paramVal = document.getElementById('dbParamInput').value.trim();
+
+    if (!sqlText) {
+      showToast('Çalıştırılacak SQL sorgusu boş olamaz.', 'error');
+      return;
+    }
+    const needsParamNow = /\{(MSISDN|RAW_MSISDN|PARAM|TCKN|IMSI)\}/.test(sqlText);
+    if (needsParamNow && !paramVal) {
+      document.getElementById('dbParamWrap').style.display = 'block';
+      document.getElementById('dbParamInput').focus();
+      showToast('Sorguda parametre yer tutucusu var; lütfen parametre değerini girin.', 'error');
+      return;
+    }
+
+    const btn = document.getElementById('btnRunSql');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Çalıştırılıyor...';
+    document.getElementById('resStatusIcon').className = 'fa-solid fa-spinner fa-spin';
+    document.getElementById('resStatusIcon').style.color = '#f59e0b';
+    document.getElementById('resStatusText').textContent = `${db.name} üzerinde sorgu çalıştırılıyor...`;
+
+    try {
+      const resp = await fetch('/api/db/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          db_id: db.id,
+          sql: sqlText,
+          script_id: sc ? sc.id : '',
+          param_value: paramVal,
+          commit: true,
+        })
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        lastResult = null;
+        document.getElementById('btnExportCsv').disabled = true;
+        document.getElementById('btnExportAlm').disabled = true;
+        document.getElementById('resStatusIcon').className = 'fa-solid fa-circle-xmark';
+        document.getElementById('resStatusIcon').style.color = '#ef4444';
+        document.getElementById('resStatusText').textContent = 'Sorgu Hatası';
+        document.getElementById('resultBody').innerHTML = `<div class="err-box">[HATA] ${escHtml(json.error || 'Bilinmeyen hata')}</div>`;
+        return;
+      }
+
+      lastResult = json.data;
+      document.getElementById('btnExportAlm').disabled = false;
+      document.getElementById('btnExportCsv').disabled = !(lastResult.columns && lastResult.columns.length);
+      document.getElementById('resStatusIcon').className = 'fa-solid fa-circle-check';
+      document.getElementById('resStatusIcon').style.color = '#10b981';
+      const truncNote = lastResult.truncated ? ' (İlk 500 satır)' : '';
+      document.getElementById('resStatusText').textContent =
+        `${lastResult.db_name} — ${lastResult.rowcount} satır${truncNote} (${lastResult.elapsed_ms} ms)`;
+      renderResultTable();
+    } catch (e) {
+      document.getElementById('resStatusIcon').className = 'fa-solid fa-circle-xmark';
+      document.getElementById('resStatusIcon').style.color = '#ef4444';
+      document.getElementById('resStatusText').textContent = 'İletişim Hatası';
+      document.getElementById('resultBody').innerHTML = `<div class="err-box">[HATA] ${escHtml(e.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  function renderResultTable() {
+    const body = document.getElementById('resultBody');
+    if (!lastResult) return;
+
+    let html = '';
+    if (lastResult.dbms_output && lastResult.dbms_output.length) {
+      html += `<div class="dbms-box"><strong>DBMS_OUTPUT:</strong>\n${escHtml(lastResult.dbms_output.join('\n'))}</div>`;
+    }
+
+    const cols = lastResult.columns || [];
+    const rows = lastResult.rows || [];
+    const q = (document.getElementById('resSearchInput').value || '').trim().toLowerCase();
+
+    if (cols.length) {
+      const filtered = q
+        ? rows.filter(r => r.some(c => String(c ?? '').toLowerCase().includes(q)))
+        : rows;
+      if (!filtered.length) {
+        html += `<div style="padding:16px; color:#94a3b8; font-size:0.82rem;">Gösterilecek kayıt bulunamadı.</div>`;
+      } else {
+        html += `<table class="db-table"><thead><tr><th>#</th>${cols.map(c => `<th>${escHtml(c)}</th>`).join('')}</tr></thead><tbody>`;
+        filtered.forEach((r, idx) => {
+          html += `<tr><td style="color:#64748b;">${idx + 1}</td>${r.map(v => {
+            if (v === null || v === undefined) return `<td><span class="db-null">NULL</span></td>`;
+            const s = String(v);
+            return `<td title="${escHtml(s)}">${escHtml(s)}</td>`;
+          }).join('')}</tr>`;
+        });
+        html += `</tbody></table>`;
+      }
+    } else if (!lastResult.dbms_output || !lastResult.dbms_output.length) {
+      html += `<div class="dbms-box">Sorgu başarıyla çalıştırıldı. Etkilenen satır sayısı: <strong>${lastResult.rowcount}</strong> (${lastResult.elapsed_ms} ms)</div>`;
+    }
+    body.innerHTML = html;
+  }
+
+  function clearResultView(newDbName) {
+    lastResult = null;
+    document.getElementById('btnExportCsv').disabled = true;
+    document.getElementById('btnExportAlm').disabled = true;
+    const sEl = document.getElementById('resSearchInput');
+    if (sEl) sEl.value = '';
+    document.getElementById('resStatusIcon').className = 'fa-solid fa-circle-info';
+    document.getElementById('resStatusIcon').style.color = '#38bdf8';
+    document.getElementById('resStatusText').textContent = 'Sorgu çalıştırılmadı — Bir script seçip çalıştırın';
+    document.getElementById('resultBody').innerHTML = `<div style="padding:16px; color:#7dd3fc; font-family:'Consolas', monospace; font-size:0.8rem;">» ${escHtml(newDbName || 'Ekran temizlendi')}. Hazır bir script seçip veya SQL yazıp çalıştırabilirsiniz.</div>`;
+  }
+
+  function downloadCsv() {
+    if (!lastResult || !lastResult.columns || !lastResult.columns.length) return;
+    const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [lastResult.columns.map(escCsv).join(',')];
+    (lastResult.rows || []).forEach(r => lines.push(r.map(escCsv).join(',')));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `DB_Result_${Date.now()}.csv`;
+    a.click();
+  }
+
+  async function downloadAlm() {
+    if (!lastResult) return;
+    try {
+      const resp = await fetch('/api/db/export-alm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(lastResult),
+      });
+      const blob = await resp.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `ALM_DB_${Date.now()}.txt`;
+      a.click();
+    } catch (e) {
+      showToast('ALM indirme hatası: ' + e.message, 'error');
+    }
+  }
+
+  // ===================== DB CRUD MODALI =====================
+
+  function togglePass(id) {
+    const el = document.getElementById(id);
+    el.type = el.type === 'password' ? 'text' : 'password';
+  }
+
+  function onDbTypeChange() {
+    const t = document.getElementById('dbFormType').value;
+    const portEl = document.getElementById('dbFormPort');
+    const cur = parseInt(portEl.value || '0', 10);
+    if (!cur || [1521, 3306, 1433].includes(cur)) {
+      portEl.value = t === 'mysql' ? 3306 : (t === 'mssql' ? 1433 : 1521);
+    }
+    document.getElementById('oracleThickRow').style.display = t === 'oracle' ? 'flex' : 'none';
+  }
+
+  function editCurrentDb() {
+    if (!selectedDbId) return;
+    openDbModal(selectedDbId);
+  }
+
+  function openDbModal(dbId) {
+    const db = dbId ? PROFILES.find(p => p.id === dbId) : null;
+    document.getElementById('dbModalTitle').innerHTML = db
+      ? '<i class="fa-solid fa-pen" style="color:#00d4ff; margin-right:6px;"></i>Veritabanı Ayarlarını Düzenle'
+      : '<i class="fa-solid fa-plus" style="color:#00d4ff; margin-right:6px;"></i>Yeni Veritabanı Ekle';
+    document.getElementById('dbFormId').value = db ? db.id : '';
+    document.getElementById('dbFormName').value = db ? db.name : '';
+    document.getElementById('dbFormType').value = db ? (db.db_type || 'oracle') : 'oracle';
+    document.getElementById('dbFormHost').value = db ? (db.host || '') : '';
+    document.getElementById('dbFormPort').value = db ? (db.port || 1521) : 1521;
+    document.getElementById('dbFormDatabase').value = db ? (db.database || '') : '';
+    document.getElementById('dbFormBadge').value = db ? (db.badge || '') : '';
+    document.getElementById('dbFormUser').value = db ? (db.user || '') : '';
+    document.getElementById('dbFormPass').value = db ? (db.pass || '') : '';
+    document.getElementById('dbFormPass').type = 'password';
+    document.getElementById('dbFormDesc').value = db ? (db.description || '') : '';
+    document.getElementById('dbFormThick').checked = db ? Boolean(db.oracle_thick) : false;
+    onDbTypeChange();
+    document.getElementById('dbModal').classList.add('open');
+  }
+
+  function closeDbModal() {
+    document.getElementById('dbModal').classList.remove('open');
+  }
+
+  async function saveDbForm() {
+    const payload = {
+      id: document.getElementById('dbFormId').value.trim(),
+      name: document.getElementById('dbFormName').value.trim(),
+      db_type: document.getElementById('dbFormType').value,
+      host: document.getElementById('dbFormHost').value.trim(),
+      port: parseInt(document.getElementById('dbFormPort').value || '1521', 10),
+      database: document.getElementById('dbFormDatabase').value.trim(),
+      badge: document.getElementById('dbFormBadge').value.trim(),
+      user: document.getElementById('dbFormUser').value.trim(),
+      pass: document.getElementById('dbFormPass').value,
+      description: document.getElementById('dbFormDesc').value.trim(),
+      oracle_thick: document.getElementById('dbFormThick').checked,
+    };
+    if (!payload.name) {
+      showToast('Veritabanı adı boş olamaz.', 'error');
+      return;
+    }
+    try {
+      const resp = await fetch('/api/db/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'Kaydedilemedi', 'error'); return; }
+      PROFILES = json.data.profiles;
+      selectedDbId = json.data.db_id;
+      closeDbModal();
+      selectDb(selectedDbId);
+      showToast('Veritabanı profili kaydedildi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  async function deleteDb(dbId) {
+    const db = PROFILES.find(p => p.id === dbId);
+    if (!db) return;
+    if (!confirm(`"${db.name}" veritabanını ve altındaki tüm scriptleri silmek istiyor musunuz?`)) return;
+    try {
+      const resp = await fetch(`/api/db/profiles/${dbId}`, { method: 'DELETE' });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'Silinemedi', 'error'); return; }
+      PROFILES = json.data.profiles;
+      if (selectedDbId === dbId) {
+        selectedDbId = PROFILES.length ? PROFILES[0].id : null;
+        selectedScriptId = null;
+      }
+      renderDbList();
+      renderSelectedDb();
+      showToast('Veritabanı silindi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  // ===================== SCRİPT CRUD MODALI =====================
+
+  function toggleParamPhWrap() {
+    document.getElementById('scFormPhWrap').style.display =
+      document.getElementById('scFormNeedsParam').checked ? 'flex' : 'none';
+  }
+
+  function saveEditorAsScript() {
+    openScriptModal(null, document.getElementById('sqlEditor').value.trim());
+  }
+
+  function openScriptModal(scId, presetSql) {
+    const db = getSelectedDb();
+    if (!db) { showToast('Önce bir veritabanı seçin.', 'error'); return; }
+    const sc = scId ? (db.scripts || []).find(s => s.id === scId) : null;
+    document.getElementById('scModalTitle').innerHTML = sc
+      ? '<i class="fa-solid fa-pen" style="color:#00d4ff; margin-right:6px;"></i>SQL Scripti Düzenle'
+      : `<i class="fa-solid fa-plus" style="color:#00d4ff; margin-right:6px;"></i>${escHtml(db.name)} — Yeni Script Ekle`;
+    document.getElementById('scFormId').value = sc ? sc.id : '';
+    document.getElementById('scFormName').value = sc ? sc.name : '';
+    document.getElementById('scFormDesc').value = sc ? (sc.desc || '') : '';
+    document.getElementById('scFormSql').value = sc ? (sc.sql || '') : (presetSql || '');
+    document.getElementById('scFormNeedsParam').checked = sc ? Boolean(sc.needs_param) : /\{(MSISDN|RAW_MSISDN|PARAM|TCKN|IMSI)\}/.test(presetSql || '');
+    document.getElementById('scFormPh').value = sc ? (sc.param_placeholder || '') : '';
+    toggleParamPhWrap();
+    document.getElementById('scriptModal').classList.add('open');
+  }
+
+  function closeScriptModal() {
+    document.getElementById('scriptModal').classList.remove('open');
+  }
+
+  async function saveScriptForm() {
+    const db = getSelectedDb();
+    if (!db) return;
+    const payload = {
+      id: document.getElementById('scFormId').value.trim(),
+      name: document.getElementById('scFormName').value.trim(),
+      desc: document.getElementById('scFormDesc').value.trim(),
+      sql: document.getElementById('scFormSql').value.trim(),
+      needs_param: document.getElementById('scFormNeedsParam').checked,
+      param_placeholder: document.getElementById('scFormPh').value.trim(),
+    };
+    if (!payload.name || !payload.sql) {
+      showToast('Script adı ve SQL sorgusu boş olamaz.', 'error');
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/db/profiles/${db.id}/scripts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'Kaydedilemedi', 'error'); return; }
+      PROFILES = json.data.profiles;
+      selectedScriptId = json.data.script_id;
+      closeScriptModal();
+      renderDbList();
+      renderSelectedDb();
+      showToast('SQL scripti kaydedildi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  async function deleteScript(scId) {
+    const db = getSelectedDb();
+    if (!db) return;
+    const sc = (db.scripts || []).find(s => s.id === scId);
+    if (!sc) return;
+    if (!confirm(`"${sc.name}" scriptini silmek istiyor musunuz?`)) return;
+    try {
+      const resp = await fetch(`/api/db/profiles/${db.id}/scripts/${scId}`, { method: 'DELETE' });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'Silinemedi', 'error'); return; }
+      PROFILES = json.data.profiles;
+      if (selectedScriptId === scId) {
+        const updatedDb = getSelectedDb();
+        selectedScriptId = (updatedDb && updatedDb.scripts.length) ? updatedDb.scripts[0].id : null;
+      }
+      renderSelectedDb();
+      showToast('Script silindi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  // İlk yükleme
+  const _rs = document.getElementById('resSearchInput');
+  if (_rs) _rs.value = '';
+  if (selectedDbId) {
+    selectDb(selectedDbId);
+  } else {
+    renderDbList();
+  }
+</script>
+{% endblock %}

@@ -70,6 +70,14 @@ $OutDrivers = Join-Path $OutDir "drivers"
 New-Item -ItemType Directory -Path $OutConfig, $OutData, $OutDrivers -Force | Out-Null
 Copy-Item (Join-Path $RootDir "config\*.example.json") $OutConfig -Force
 
+# Önceden öğrenilmiş yerel AI bilgi bankasını (data\docs_kb) pakete dahil et
+# (İş arkadaşının bilgisayarında Word dosyaları olmasa bile doğrudan yanıt verir)
+$KbSrc = Join-Path $RootDir "data\docs_kb"
+if (Test-Path $KbSrc) {
+    Write-Host "    + Yerel AI Bilgi Bankasi (docs_kb) pakete ekleniyor..."
+    Copy-Item $KbSrc (Join-Path $OutData "docs_kb") -Recurse -Force
+}
+
 $OraSrc = Join-Path $RootDir "drivers\instantclient_19_25"
 if (Test-Path $OraSrc) {
     Copy-Item $OraSrc (Join-Path $OutDrivers "instantclient_19_25") -Recurse -Force

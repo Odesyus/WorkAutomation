@@ -9,10 +9,10 @@ import re
 import threading
 import webbrowser
 from datetime import timedelta
-from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for
+from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for, send_from_directory
 
-from core import config, db_service
-from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module
+from core import config, db_service, doc_indexer
+from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, assistant_module, ssh_log_module, db_console_module
 
 app = Flask(
     __name__,
@@ -410,6 +410,38 @@ def api_users_add():
     )
 
 
+@app.route('/api/users/<int:user_id>/password', methods=['PUT', 'POST'])
+def api_users_update_password(user_id):
+    from core import ICCID as ICCID_Func
+    d = body()
+    new_password = str(d.get('password', '')).strip()
+    if not new_password:
+        return fail('Yeni şifre alanı boş olamaz.')
+
+    users_map = ICCID_Func.load_users()
+    target_user = users_map.get(int(user_id))
+    if not target_user:
+        return fail('Kullanıcı bulunamadı.', 404)
+
+    # TestPortal üzerinden yeni şifreyi doğrula
+    auth_res = auth_module.authenticate_testportal(target_user['User'], new_password)
+    if not auth_res.get('success'):
+        return fail(auth_res.get('error', 'Yeni şifre ile TestPortal girişi doğrulanamadı. Lütfen şifreyi kontrol edin.'))
+
+    ICCID_Func.update_user_password(user_id, new_password)
+
+    # Eğer güncellenen kullanıcı yerel oturumdaki kullanıcıysa local_config'i de senkronize et
+    local_cfg = config.load_local_config()
+    if str(local_cfg.get('testportal', {}).get('user', '')).strip() == str(target_user['User']).strip():
+        local_cfg.setdefault('testportal', {})['password'] = new_password
+        config.save_local_config(local_cfg)
+
+    return ok(
+        _get_tp_users_view(),
+        message=f"{target_user['Name']} ({target_user['User']}) kullanıcısının şifresi TestPortal'da doğrulandı ve başarıyla güncellendi."
+    )
+
+
 @app.route('/api/users/<int:user_id>', methods=['DELETE'])
 def api_users_delete(user_id):
     from core import ICCID as ICCID_Func
@@ -554,6 +586,284 @@ def api_system_apply_update():
     if not res.get('success'):
         return fail(res.get('error', 'Güncelleme uygulanamadı.'), 500)
     return ok(res, message=res.get('message', 'Güncelleme tamamlandı.'))
+
+
+# ----------------------------- Yerel Test Asistanı (AI) -----------------------------
+
+@app.route('/assistant')
+def assistant_page():
+    kb_info = assistant_module.get_documents_list()
+    return render_template('assistant.html', active_page='assistant', kb_info=kb_info)
+
+
+@app.route('/api/assistant/docs', methods=['GET'])
+def api_assistant_docs():
+    return ok(assistant_module.get_documents_list())
+
+
+@app.route('/api/assistant/ask', methods=['POST'])
+def api_assistant_ask():
+    d = body()
+    question = str(d.get('question', '')).strip()
+    doc_id = str(d.get('doc_id', '')).strip() or None
+    context = d.get('context') if isinstance(d.get('context'), dict) else {}
+    allow_web = bool(d.get('allow_web_fallback', False))
+    res = assistant_module.ask_assistant(question, doc_id=doc_id, context=context, allow_web_fallback=allow_web)
+    return ok(res)
+
+
+@app.route('/api/assistant/teach', methods=['POST'])
+def api_assistant_teach():
+    d = body()
+    title = str(d.get('title', '')).strip()
+    answer = str(d.get('answer', '')).strip()
+    system = str(d.get('system', 'genel')).strip()
+    keywords = d.get('keywords', '')
+    res = assistant_module.save_learned_card(title=title, answer=answer, system=system, keywords=keywords)
+    if not res.get('success'):
+        return fail(res.get('error', 'Bilgi kaydedilemedi.'))
+    return ok(res, message='Yeni bilgi veri bankasına kalıcı olarak eklendi.')
+
+
+@app.route('/api/assistant/web-learn', methods=['POST'])
+def api_assistant_web_learn():
+    d = body()
+    question = str(d.get('question', '')).strip()
+    res = assistant_module.search_and_learn_from_web(question, save_to_kb=True)
+    if not res.get('success'):
+        return fail(res.get('error', 'İnternetten teknik bilgi alınamadı.'))
+    return ok(res)
+
+
+@app.route('/api/assistant/learned', methods=['GET'])
+def api_assistant_learned_list():
+    return ok(assistant_module.load_learned_cards())
+
+
+@app.route('/api/assistant/learned/<card_id>', methods=['DELETE'])
+def api_assistant_learned_delete(card_id):
+    deleted = assistant_module.delete_learned_card(card_id)
+    if not deleted:
+        return fail('Kayıt bulunamadı.', 404)
+    return ok({'deleted': card_id}, message='Kayıt veri bankasından silindi.')
+
+
+@app.route('/api/assistant/reindex', methods=['POST'])
+def api_assistant_reindex():
+    try:
+        kb = doc_indexer.build_knowledge_base(run_ocr=True)
+        return ok({
+            'doc_count': kb.get('doc_count', 0),
+            'total_images': kb.get('total_images', 0),
+            'total_sections': kb.get('total_sections', 0)
+        })
+    except Exception as e:
+        return fail(f'Doküman tarama hatası: {e}', 500)
+
+
+@app.route('/api/assistant/image/<path:rel_path>')
+def api_assistant_image(rel_path):
+    return send_from_directory(doc_indexer.KB_IMAGES_DIR, rel_path)
+
+
+# ----------------------------- Web SSH / Canlı Log İzleyici -----------------------------
+
+@app.route('/ssh-logs')
+def ssh_logs_page():
+    systems = ssh_log_module.get_public_systems()
+    return render_template('ssh_logs.html', active_page='ssh_logs', systems=systems)
+
+
+@app.route('/api/ssh/systems', methods=['GET'])
+def api_ssh_systems():
+    return ok(ssh_log_module.get_public_systems())
+
+
+@app.route('/api/ssh/systems', methods=['POST'])
+def api_ssh_upsert_system():
+    res = ssh_log_module.upsert_system(body())
+    if not res.get('success'):
+        return fail(res.get('error', 'Sistem kaydedilemedi.'))
+    return ok(res, message='SSH sistemi kaydedildi.')
+
+
+@app.route('/api/ssh/systems/<system_id>', methods=['DELETE'])
+def api_ssh_delete_system(system_id):
+    res = ssh_log_module.delete_system(system_id)
+    if not res.get('success'):
+        return fail(res.get('error', 'Sistem silinemedi.'), 404)
+    return ok(res, message='SSH sistemi silindi.')
+
+
+@app.route('/api/ssh/systems/<system_id>/actions', methods=['POST'])
+def api_ssh_upsert_action(system_id):
+    res = ssh_log_module.upsert_action(system_id, body())
+    if not res.get('success'):
+        return fail(res.get('error', 'Sorgu kaydedilemedi.'))
+    return ok(res, message='SSH sorgusu kaydedildi.')
+
+
+@app.route('/api/ssh/systems/<system_id>/actions/<action_id>', methods=['DELETE'])
+def api_ssh_delete_action(system_id, action_id):
+    res = ssh_log_module.delete_action(system_id, action_id)
+    if not res.get('success'):
+        return fail(res.get('error', 'Sorgu silinemedi.'), 404)
+    return ok(res, message='SSH sorgusu silindi.')
+
+
+@app.route('/api/ssh/start', methods=['POST'])
+def api_ssh_start():
+    d = body()
+    system_id = str(d.get('system_id', '')).strip()
+    action_id = str(d.get('action_id', '')).strip()
+    filter_text = str(d.get('filter_text', '')).strip()
+    custom_user = str(d.get('custom_user', '')).strip()
+    custom_pass = str(d.get('custom_pass', '')).strip()
+    custom_host = str(d.get('custom_host', '')).strip()
+    custom_port = d.get('custom_port')
+    res = ssh_log_module.start_session(
+        system_id=system_id,
+        action_id=action_id,
+        filter_text=filter_text,
+        custom_user=custom_user,
+        custom_pass=custom_pass,
+        custom_host=custom_host,
+        custom_port=custom_port
+    )
+    if not res.get('success'):
+        return fail(res.get('error', 'SSH oturumu başlatılamadı.'))
+    return ok(res, message='SSH log oturumu başlatıldı.')
+
+
+@app.route('/api/ssh/send/<session_id>', methods=['POST'])
+def api_ssh_send(session_id):
+    d = body()
+    res = ssh_log_module.send_to_session(
+        session_id=session_id,
+        command_text=str(d.get('command_text', '')),
+        system_id=str(d.get('system_id', '')).strip(),
+        action_id=str(d.get('action_id', '')).strip(),
+        filter_text=str(d.get('filter_text', '')).strip(),
+    )
+    if not res.get('success'):
+        return fail(res.get('error', 'Komut gönderilemedi.'))
+    return ok(res, message='Komut aktif oturuma gönderildi.')
+
+
+@app.route('/api/ssh/ctrl-c/<session_id>', methods=['POST'])
+def api_ssh_ctrl_c(session_id):
+    res = ssh_log_module.send_ctrl_c(session_id)
+    if not res.get('success'):
+        return fail(res.get('error', 'Ctrl+C gönderilemedi.'))
+    return ok(res, message='Ctrl+C gönderildi.')
+
+
+@app.route('/api/ssh/poll/<session_id>', methods=['GET'])
+def api_ssh_poll(session_id):
+    offset = request.args.get('offset', 0, type=int)
+    res = ssh_log_module.poll_session(session_id, offset=offset)
+    if res is None:
+        return fail('Oturum bulunamadı veya süresi doldu.', 404)
+    return ok(res)
+
+
+@app.route('/api/ssh/stop/<session_id>', methods=['POST'])
+def api_ssh_stop(session_id):
+    ssh_log_module.stop_session(session_id)
+    return ok({'stopped': True}, message='SSH oturumu durduruldu.')
+
+
+@app.route('/api/ssh/download/<session_id>', methods=['GET'])
+def api_ssh_download(session_id):
+    filename, content = ssh_log_module.export_session_log(session_id)
+    if content is None:
+        return fail('İndirilecek oturum bulunamadı.', 404)
+    return Response(
+        content.encode('utf-8'),
+        mimetype='text/plain; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="{filename}"'}
+    )
+
+
+# ----------------------------- Web DB Sorgu & Yönetim Merkezi -----------------------------
+
+@app.route('/db-console')
+def db_console_page():
+    profiles = db_console_module.get_public_profiles()
+    return render_template('db_console.html', active_page='db_console', profiles=profiles)
+
+
+@app.route('/api/db/profiles', methods=['GET'])
+def api_db_profiles():
+    return ok(db_console_module.get_public_profiles())
+
+
+@app.route('/api/db/profiles', methods=['POST'])
+def api_db_upsert_profile():
+    res = db_console_module.upsert_db_profile(body())
+    if not res.get('success'):
+        return fail(res.get('error', 'Veritabanı kaydedilemedi.'))
+    return ok(res, message='Veritabanı profili kaydedildi.')
+
+
+@app.route('/api/db/profiles/<db_id>', methods=['DELETE'])
+def api_db_delete_profile(db_id):
+    res = db_console_module.delete_db_profile(db_id)
+    if not res.get('success'):
+        return fail(res.get('error', 'Veritabanı silinemedi.'), 404)
+    return ok(res, message='Veritabanı profili silindi.')
+
+
+@app.route('/api/db/profiles/<db_id>/scripts', methods=['POST'])
+def api_db_upsert_script(db_id):
+    res = db_console_module.upsert_script(db_id, body())
+    if not res.get('success'):
+        return fail(res.get('error', 'Script kaydedilemedi.'))
+    return ok(res, message='SQL scripti kaydedildi.')
+
+
+@app.route('/api/db/profiles/<db_id>/scripts/<script_id>', methods=['DELETE'])
+def api_db_delete_script(db_id, script_id):
+    res = db_console_module.delete_script(db_id, script_id)
+    if not res.get('success'):
+        return fail(res.get('error', 'Script silinemedi.'), 404)
+    return ok(res, message='SQL scripti silindi.')
+
+
+@app.route('/api/db/test/<db_id>', methods=['POST'])
+def api_db_test(db_id):
+    res = db_console_module.test_connection(db_id)
+    if not res.get('success'):
+        return fail(res.get('error', 'Bağlantı başarısız.'))
+    return ok(res, message=res.get('message', 'Bağlantı başarılı.'))
+
+
+@app.route('/api/db/execute', methods=['POST'])
+def api_db_execute():
+    d = body()
+    res = db_console_module.execute_query(
+        db_id=str(d.get('db_id', '')).strip(),
+        sql=str(d.get('sql', '')),
+        script_id=str(d.get('script_id', '')).strip(),
+        param_value=str(d.get('param_value', '')).strip(),
+        commit=bool(d.get('commit', True)),
+    )
+    if not res.get('success'):
+        return fail(res.get('error', 'Sorgu çalıştırılamadı.'))
+    return ok(res, message='Sorgu başarıyla çalıştırıldı.')
+
+
+@app.route('/api/db/export-alm', methods=['POST'])
+def api_db_export_alm():
+    d = body()
+    txt = db_console_module.format_alm_evidence(d)
+    safe_db = re.sub(r'[^a-zA-Z0-9_-]+', '_', str(d.get('db_name', 'db')))
+    fname = f"ALM_DB_{safe_db}.txt"
+    return Response(
+        txt.encode('utf-8'),
+        mimetype='text/plain; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="{fname}"'}
+    )
 
 
 if __name__ == '__main__':

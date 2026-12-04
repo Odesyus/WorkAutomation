@@ -9,6 +9,8 @@ local_config.json
 users.json
 config/local_config.json
 config/users.json
+config/ssh_profiles.json
+config/db_profiles.json
 iccid_cache.json
 cleaning_queue.json
 data/

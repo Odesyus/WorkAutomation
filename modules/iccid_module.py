@@ -91,8 +91,9 @@ def update_line_status_in_cache(msisdn, status, details):
                 item['status'] = status
                 item['details'] = details
                 item['checked_at'] = now_str
-                if status == 'clean':
+                if status in ('clean', 'dirty'):
                     item.pop('next_check_at', None)
+                    item.pop('cleaned_at', None)
                 updated = True
 
         if updated:
@@ -144,12 +145,12 @@ def remove_owner_lines_from_cache(owner_name):
 
 def _login(page):
     """TestPortal girişi (ICCID.py ve Test.py ile aynı seçiciler)."""
-    page.goto(f"{config.TESTPORTAL['url']}/Login.aspx", timeout=TIMEOUT)
+    page.goto(f"{config.TESTPORTAL['url']}/Login.aspx", wait_until="domcontentloaded", timeout=TIMEOUT)
     page.get_by_role("textbox", name="Domain ID").click()
     page.get_by_role("textbox", name="Domain ID").fill(config.TESTPORTAL['user'])
-    page.get_by_role("textbox", name="Domain ID").press("Tab")
     page.get_by_role("textbox", name="******").fill(config.TESTPORTAL['password'])
-    page.get_by_role("textbox", name="******").press("Enter")
+    page.get_by_role("textbox", name="******").press("Enter", no_wait_after=True)
+    page.locator("[id=bilgilendirme]").wait_for(state="visible", timeout=15000)
 
 
 def _has_real_data(text):
@@ -455,6 +456,7 @@ def add_to_cleaning_queue(msisdns):
                 for item in lines:
                     m = str(item.get('msisdn', '')).strip()
                     if m in existing_map:
+                        item['status'] = 'cleaning'
                         item['next_check_at'] = next_check_str
                         item['cleaned_at'] = now_str
                         updated = True
@@ -533,6 +535,7 @@ def _process_pending_cleaning_checks():
                             lines = json.load(f)
                         for it in lines:
                             if str(it.get('msisdn', '')).strip() == str(msisdn):
+                                it['status'] = 'cleaning'
                                 it['next_check_at'] = next_chk_str
                         _save_cached_lines_unlocked(lines)
                     except Exception:
@@ -603,95 +606,183 @@ def clean_iccids(msisdn_list):
         cleaned_msisdns = []
         not_found_msisdns = []
         portal_messages = []
+        login_errors = []
 
         with sync_playwright() as p:
-            for owner_name, owner_msisdns in owner_groups.items():
-                u_info = name_to_user.get(owner_name)
-                if not u_info or not u_info.get('User') or not u_info.get('Password'):
-                    u_info = default_user
+            browser = p.chromium.launch(headless=True)
+            try:
+                for owner_name, owner_msisdns in owner_groups.items():
+                    u_info = name_to_user.get(owner_name)
+                    if not u_info:
+                        # İsim birebir eşleşmediyse sicil no içeriyor mu kontrol et
+                        for cand in users_map.values():
+                            if cand.get('User') and cand['User'] in str(owner_name):
+                                u_info = cand
+                                break
+                    if not u_info or not u_info.get('User') or not u_info.get('Password'):
+                        u_info = default_user
 
-                browser = p.chromium.launch(headless=True)
-                context = browser.new_context(ignore_https_errors=True)
-                page = context.new_page()
-                try:
-                    page.goto(f"{config.TESTPORTAL['url']}/Login.aspx", timeout=TIMEOUT)
-                    page.get_by_role("textbox", name="Domain ID").click()
-                    page.get_by_role("textbox", name="Domain ID").fill(u_info['User'])
-                    page.get_by_role("textbox", name="Domain ID").press("Tab")
-                    page.get_by_role("textbox", name="******").fill(u_info['Password'])
-                    page.get_by_role("textbox", name="******").press("Enter")
-                    expect(page.locator("[id=bilgilendirme]")).to_be_visible(timeout=TIMEOUT)
+                    context = browser.new_context(ignore_https_errors=True)
+                    page = context.new_page()
+                    try:
+                        page.goto(f"{config.TESTPORTAL['url']}/Login.aspx", wait_until="domcontentloaded", timeout=25000)
+                        domain_inp = page.get_by_role("textbox", name="Domain ID")
+                        domain_inp.click()
+                        domain_inp.fill(str(u_info['User']).strip())
+                        pass_inp = page.get_by_role("textbox", name="******")
+                        pass_inp.fill(str(u_info['Password']).strip())
+                        pass_inp.press("Enter", no_wait_after=True)
 
-                    page.goto(f"{config.TESTPORTAL['url']}/Talepler/TestHattiTemizleme.aspx", timeout=TIMEOUT)
-                    page.wait_for_load_state("networkidle", timeout=TIMEOUT)
+                        # Giriş başarılı mı (#bilgilendirme) yoksa şifre hatası mı kontrol et (maks 12 sn)
+                        logged_in = False
+                        login_err_detail = None
+                        for _ in range(24):
+                            page.wait_for_timeout(500)
+                            if page.locator("[id=bilgilendirme]").is_visible():
+                                logged_in = True
+                                break
+                            body_txt = ""
+                            try:
+                                body_txt = page.locator("body").inner_text(timeout=1000)
+                            except Exception:
+                                pass
+                            if "Kullanıcı adı veya şifre yanlış" in body_txt:
+                                login_err_detail = "Kullanıcı adı veya şifre yanlış"
+                                break
 
-                    # Tüm ağaç düğümlerini (Sanal, Fiziksel, Pos, Pre ve tüm alt grupları) görünür yap
-                    page.evaluate("""() => {
-                        document.querySelectorAll('#BodyCenter_treeSanalHat div[id$="Nodes"], #BodyCenter_treeFizikselHat div[id$="Nodes"]').forEach(div => {
-                            div.style.display = 'block';
-                        });
-                    }""")
-                    page.wait_for_timeout(300)
+                        if not logged_in:
+                            err_reason = login_err_detail or "TestPortal giriş zaman aşımı"
+                            login_errors.append(f"{owner_name or u_info['User']} ({err_reason})")
+                            continue
 
-                    checked_any = False
-                    for m in owner_msisdns:
-                        m_str = str(m).strip()
-                        # Hem Sanal hem Fiziksel ağaçtaki satır/hücrelerde MSISDN ara
-                        row_locator = page.locator(
-                            "#BodyCenter_treeSanalHat tr, #BodyCenter_treeFizikselHat tr, #BodyCenter_treeSanalHat td, #BodyCenter_treeFizikselHat td"
-                        ).filter(has_text=m_str).first
+                        page.goto(f"{config.TESTPORTAL['url']}/Talepler/TestHattiTemizleme.aspx", wait_until="domcontentloaded", timeout=30000)
+                        page.locator("#BodyCenter_temizleme").wait_for(state="attached", timeout=20000)
 
-                        row_found = False
-                        if row_locator.count() > 0:
-                            cb = row_locator.locator('input[type="checkbox"]').first
-                            if cb.count() > 0:
-                                cb.check(force=True)
-                                checked_any = True
-                                cleaned_msisdns.append(m_str)
-                                row_found = True
+                        # Tüm ağaç düğümlerini görünür yap ve hedef MSISDN'lerin yaprak (leaf) checkbox ID'lerini bul
+                        match_result = page.evaluate("""(targetMsisdns) => {
+                            document.querySelectorAll('#BodyCenter_treeSanalHat div[id$="Nodes"], #BodyCenter_treeFizikselHat div[id$="Nodes"]').forEach(div => {
+                                div.style.display = 'block';
+                            });
+                            const found = [];
+                            const missing = [];
+                            const leafCells = Array.from(
+                                document.querySelectorAll('#BodyCenter_treeSanalHat td, #BodyCenter_treeFizikselHat td')
+                            ).filter(td => !td.querySelector('table') && td.querySelector('input[type="checkbox"]'));
 
-                        if not row_found:
-                            # JS fallback ile doğrudan ara ve işaretle
-                            js_checked = page.evaluate("""(msisdn) => {
-                                const allRows = document.querySelectorAll('#BodyCenter_treeSanalHat tr, #BodyCenter_treeFizikselHat tr');
-                                for (const r of allRows) {
-                                    if (r.innerText && r.innerText.includes(msisdn)) {
-                                        const c = r.querySelector('input[type="checkbox"]');
-                                        if (c) {
-                                            c.checked = true;
-                                            return true;
+                            for (const rawM of targetMsisdns) {
+                                const m = String(rawM).trim();
+                                let matchedCbId = null;
+                                for (const td of leafCells) {
+                                    const txt = td.textContent || '';
+                                    if (txt.includes(m)) {
+                                        const cb = td.querySelector('input[type="checkbox"]');
+                                        if (cb && cb.id) {
+                                            matchedCbId = cb.id;
+                                            break;
                                         }
                                     }
                                 }
-                                return false;
-                            }""", m_str)
-                            if js_checked:
-                                checked_any = True
-                                cleaned_msisdns.append(m_str)
+                                if (matchedCbId) {
+                                    found.push({ msisdn: m, cb_id: matchedCbId });
+                                } else {
+                                    missing.push(m);
+                                }
+                            }
+                            return { found, missing };
+                        }""", [str(m).strip() for m in owner_msisdns])
+
+                        owner_found_items = match_result.get('found', [])
+                        owner_missing = match_result.get('missing', [])
+                        not_found_msisdns.extend(owner_missing)
+
+                        if owner_found_items:
+                            # Gerçek tıklama (click) ile işaretle: TestPortal'daki OnTreeClick -> CheckUncheckParents tetiklenmeli!
+                            # Aksi halde üst düğüm (parent) seçili olmadığı için TestPortal '0 Sanal Hat ve 0 Fiziksel Hat' olarak kaydeder.
+                            clicked_msisdns = []
+                            for item in owner_found_items:
+                                cb_loc = page.locator(f"#{item['cb_id']}")
+                                cb_loc.scroll_into_view_if_needed(timeout=5000)
+                                if not cb_loc.is_checked():
+                                    cb_loc.click(timeout=5000)
+                                if cb_loc.is_checked():
+                                    clicked_msisdns.append(item['msisdn'])
+
+                            if not clicked_msisdns:
+                                login_errors.append(f"{owner_name or u_info['User']}: Hat kutucukları işaretlenemedi")
+                                continue
+
+                            page.evaluate("window.temizleme = window.temizleme || function(){};")
+                            submit_btn = page.locator("#BodyCenter_temizleme")
+
+                            # Gerçek POST yanıtının sunucudan dönmesini bekle (aksi halde context.close() POST'u yarım kesebilir)
+                            with page.expect_response(
+                                lambda r: r.request.method == "POST" and "TestHattiTemizleme" in r.url,
+                                timeout=30000
+                            ):
+                                submit_btn.click(no_wait_after=True)
+
+                            try:
+                                page.wait_for_load_state("domcontentloaded", timeout=15000)
+                                page.wait_for_timeout(600)
+                            except Exception:
+                                pass
+
+                            # TestPortal'ın gerçek onay mesajını ("Seçtiğiniz X Sanal Hat ve Y Fiziksel Hat silinmek üzere kaydedilmiştir.") doğrula
+                            import re as _re
+                            body_after = ""
+                            try:
+                                body_after = page.locator("body").inner_text(timeout=3000)
+                            except Exception:
+                                pass
+
+                            conf_match = _re.search(
+                                r"Seçtiğiniz\s+(\d+)\s+Sanal\s+Hat\s+ve\s+(\d+)\s+Fiziksel\s+Hat\s+silinmek\s+üzere\s+kaydedilmiştir",
+                                body_after,
+                                _re.IGNORECASE
+                            )
+                            if conf_match:
+                                sanal_cnt = int(conf_match.group(1))
+                                fiz_cnt = int(conf_match.group(2))
+                                total_confirmed = sanal_cnt + fiz_cnt
+                                conf_text = f"{owner_name or u_info['User']}: {sanal_cnt} Sanal, {fiz_cnt} Fiziksel hat kaydedildi"
+                                if total_confirmed > 0:
+                                    cleaned_msisdns.extend(clicked_msisdns)
+                                    portal_messages.append(conf_text)
+                                    print(f"[TEMİZLİK ONAY] {conf_text}")
+                                else:
+                                    login_errors.append(f"{owner_name or u_info['User']}: TestPortal '0 Sanal ve 0 Fiziksel Hat' döndü (işlem kaydedilmedi)")
                             else:
-                                not_found_msisdns.append(m_str)
-
-                    if checked_any:
-                        page.evaluate("window.temizleme = window.temizleme || function(){};")
-                        submit_btn = page.locator("#BodyCenter_temizleme")
-                        submit_btn.click()
-                        page.wait_for_load_state("networkidle", timeout=TIMEOUT)
-                        page.wait_for_timeout(1000)
-
-                        msg_loc = page.locator("#BodyCenter_hatYok")
-                        if msg_loc.count() > 0:
-                            msg_txt = msg_loc.inner_text().strip()
-                            if msg_txt:
-                                portal_messages.append(f"{owner_name}: {msg_txt}")
-                finally:
-                    context.close()
-                    browser.close()
+                                # Onay metni farklıysa yine de hatYok mesajını kontrol et
+                                msg_loc = page.locator("#BodyCenter_hatYok")
+                                msg_txt = ""
+                                if msg_loc.count() > 0:
+                                    try:
+                                        msg_txt = msg_loc.inner_text(timeout=2000).strip()
+                                    except Exception:
+                                        pass
+                                if msg_txt:
+                                    portal_messages.append(f"{owner_name}: {msg_txt}")
+                                    cleaned_msisdns.extend(clicked_msisdns)
+                                else:
+                                    login_errors.append(f"{owner_name or u_info['User']}: TestPortal'dan onay mesajı alınamadı")
+                    except Exception as owner_err:
+                        first_line = str(owner_err).splitlines()[0] if str(owner_err) else str(owner_err)
+                        login_errors.append(f"{owner_name or u_info.get('User')}: {first_line}")
+                    finally:
+                        context.close()
+            finally:
+                browser.close()
 
         # Önbellekte temizlik talebi zamanını işaretle ve otomatik kontrol kuyruğuna ekle
         if cleaned_msisdns:
             add_to_cleaning_queue(cleaned_msisdns)
 
         if not cleaned_msisdns:
+            if login_errors:
+                return {
+                    'success': False,
+                    'error': f"TestPortal giriş hatası nedeniyle temizliğe gönderilemedi: {'; '.join(login_errors)}. Lütfen User Yönetimi sayfasından ilgili kullanıcının şifresini güncelleyin."
+                }
             return {
                 'success': False,
                 'error': f"Seçilen hatlar TestHattiTemizleme sayfasında bulunamadı: {', '.join(not_found_msisdns)}"
@@ -703,6 +794,7 @@ def clean_iccids(msisdn_list):
                 'cleaned': cleaned_msisdns,
                 'not_found': not_found_msisdns,
                 'portal_messages': portal_messages,
+                'login_errors': login_errors,
             }
         }
     except Exception as e:

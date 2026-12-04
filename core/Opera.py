@@ -835,38 +835,82 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
     print("Müşteri Tercihleri sayfasına ulaşıldı")
     wait_glasspane()
 
-    # Müşteri Tercihleri ekranındaki tüm izin dropdown'larını (Paylaşım ve Bilgilendirme İzinleri) "İzin Verilsin" olarak doldur
+    # Müşteri Tercihleri ekranındaki tüm izin dropdown'larını (Paylaşım ve Bilgilendirme İzinleri) doldur
     def _fill_all_permissions_allowed():
         for _pass in range(2):
             try:
                 wait_glasspane()
                 all_selects = page.locator("select")
-                for iz_idx in range(all_selects.count()):
+                sel_count = all_selects.count()
+                for iz_idx in range(sel_count):
                     try:
                         iz_sel = all_selects.nth(iz_idx)
                         if not iz_sel.is_visible():
                             continue
                         info = iz_sel.evaluate("""el => {
-                            const hasIzin = Array.from(el.options).some(o => o.text.includes('İzin Verilsin'));
-                            const cur = el.options[el.selectedIndex] ? el.options[el.selectedIndex].text.trim() : '';
-                            return { hasIzin, cur };
+                            const opts = Array.from(el.options).map((o, i) => ({
+                                idx: i,
+                                text: (o.text || '').trim(),
+                                value: o.value
+                            }));
+                            const cur = el.options[el.selectedIndex] ? (el.options[el.selectedIndex].text || '').trim() : '';
+                            return { opts, cur, id: el.id || '', name: el.name || '' };
                         }""")
-                        if info.get("hasIzin") and info.get("cur") != "İzin Verilsin":
+                        opts_list = info.get("opts") or []
+                        cur_text = (info.get("cur") or "").strip()
+                        opt_texts = [o["text"] for o in opts_list]
+
+                        if _pass == 0:
+                            print(f"[Müşteri Tercihleri] select[{iz_idx}] cur='{cur_text}' opts={opt_texts}", flush=True)
+
+                        # Müşteri Grubu veya Dil Tercihi gibi izin dışı dropdown'ları atla
+                        if any(t in ("Normal", "Türkçe", "İngilizce") for t in opt_texts):
+                            continue
+
+                        # Zaten "Seçiniz" veya boş değilse ve geçerli bir izin seçiliyse atla
+                        cur_low = cur_text.lower()
+                        is_unselected = (cur_low in ("", "seçiniz", "seciniz", "seç", "sec", "-"))
+
+                        # Hedef izin seçeneğini öncelik sırasına göre bul
+                        target_opt = None
+                        for matcher in [
+                            lambda t: "izin verilsin" in t.lower(),
+                            lambda t: "izin veriyorum" in t.lower(),
+                            lambda t: ("izinli" in t.lower() or "izin ver" in t.lower()) and "izinsiz" not in t.lower() and "verilmesin" not in t.lower() and "vermiyorum" not in t.lower(),
+                            lambda t: ("onay" in t.lower() or "kabul" in t.lower()) and "onaysız" not in t.lower() and "etmiyorum" not in t.lower(),
+                            lambda t: t.strip().lower() == "evet",
+                            lambda t: t.strip().lower() in ("var", "açık", "acik", "aktif"),
+                        ]:
+                            for o in opts_list:
+                                if matcher(o["text"]):
+                                    target_opt = o
+                                    break
+                            if target_opt:
+                                break
+
+                        # Hiçbir bilinen kelime uymadıysa ama alan "Seçiniz" olarak boşsa ilk geçerli seçeneği seç
+                        if not target_opt and is_unselected:
+                            for o in opts_list:
+                                ol = o["text"].lower()
+                                if ol not in ("", "seçiniz", "seciniz", "seç", "sec", "-"):
+                                    target_opt = o
+                                    break
+
+                        if target_opt and (is_unselected or cur_text != target_opt["text"]):
                             iz_sel.scroll_into_view_if_needed(timeout=2000)
                             try:
-                                iz_sel.select_option(label="İzin Verilsin", timeout=2000)
+                                iz_sel.select_option(index=target_opt["idx"], timeout=3000)
                             except Exception:
-                                iz_sel.evaluate("""el => {
-                                    for (let idx = 0; idx < el.options.length; idx++) {
-                                        if (el.options[idx].text.includes('İzin Verilsin')) {
-                                            el.selectedIndex = idx;
-                                            el.dispatchEvent(new Event('change', { bubbles: true }));
-                                            break;
-                                        }
-                                    }
-                                }""")
-                            iz_sel.dispatch_event("change")
-                            wait_glasspane()
+                                iz_sel.evaluate("""(el, idx) => {
+                                    el.selectedIndex = idx;
+                                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                                    el.dispatchEvent(new Event('blur', { bubbles: true }));
+                                }""", target_opt["idx"])
+                            try:
+                                iz_sel.dispatch_event("change")
+                            except Exception:
+                                pass
+                            wait_glasspane(timeout=15000)
                     except Exception:
                         pass
             except Exception:
@@ -1099,9 +1143,15 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
         except Exception:
             pass
 
-        # İzin uyarısı çıkarsa kapat ve tüm izinleri 'İzin Verilsin' olarak ayarla
+        # İzin uyarısı çıkarsa kapat ve tüm izinleri doldur
         try:
-            if page.locator("text=Lütfen izinlerinizi tekrar kontrol ediniz").is_visible() or page.locator("text=IVIT").is_visible() or page.locator("text=TT Mobil Veri İşleme İzni").is_visible():
+            if (
+                page.locator("text=Lütfen izin tercihlerinizi kontrol ediniz").is_visible()
+                or page.locator("text=Lütfen izinlerinizi tekrar kontrol ediniz").is_visible()
+                or page.locator("text=izin tercihlerinizi").is_visible()
+                or page.locator("text=IVIT").is_visible()
+                or page.locator("text=TT Mobil Veri İşleme İzni").is_visible()
+            ):
                 click_any_visible_tamam()
                 _fill_all_permissions_allowed()
                 page.wait_for_timeout(500)
@@ -1140,6 +1190,7 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
         try:
             is_fatura_uyari = (
                 page.locator("text=Mobil ödeme tercihini seçmediniz").is_visible()
+                or page.locator("text=Mobil odeme tercihini secmediniz").is_visible()
                 or page.locator("text=e-fatura talimatı vermeyi öneriniz").is_visible()
             )
         except Exception:

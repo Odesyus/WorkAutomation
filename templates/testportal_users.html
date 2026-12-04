@@ -54,7 +54,7 @@
                             <th>Domain ID</th>
                             <th>Üzerindeki Datalar</th>
                             <th width="140">TestPortal</th>
-                            <th width="90">İşlem</th>
+                            <th width="195">İşlem</th>
                         </tr>
                     </thead>
                     <tbody id="users-tbody">
@@ -76,14 +76,19 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <button class="btn btn-primary btn-sm btn-fetch-user" id="btn-fetch-{{ u.id }}" onclick="fetchUserLines({{ u.id }}, '{{ u.name }}')" title="{{ u.name }} için TestPortal'dan güncel dataları çek">
+                                <button class="btn btn-primary btn-sm btn-fetch-user" id="btn-fetch-{{ u.id }}" onclick="fetchUserLines({{ u.id }}, '{{ u.name | replace("'", "\\'") }}')" title="{{ u.name }} için TestPortal'dan güncel dataları çek">
                                     <i class="fas fa-sync-alt"></i> Dataları Çek
                                 </button>
                             </td>
                             <td>
-                                <button class="btn btn-secondary btn-sm text-danger" onclick="deleteSingleUser({{ u.id }}, '{{ u.name }}')" title="Kullanıcıyı Sil">
-                                    <i class="fas fa-trash-alt"></i> Çıkar
-                                </button>
+                                <div style="display: flex; gap: 6px; align-items: center;">
+                                    <button class="btn btn-secondary btn-sm" onclick="openUpdatePassModal({{ u.id }}, '{{ u.name | replace("'", "\\'") }}', '{{ u.user }}')" title="Kullanıcının TestPortal Şifresini Güncelle" style="color: #38bdf8;">
+                                        <i class="fas fa-key"></i> Şifre
+                                    </button>
+                                    <button class="btn btn-secondary btn-sm text-danger" onclick="deleteSingleUser({{ u.id }}, '{{ u.name | replace("'", "\\'") }}')" title="Kullanıcıyı Sil">
+                                        <i class="fas fa-trash-alt"></i> Çıkar
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
@@ -99,15 +104,15 @@
             <h3><i class="fas fa-user-plus"></i> Kullanıcı Ekle</h3>
         </div>
         <div class="card-body">
-            <form id="add-user-form" onsubmit="return false;">
+            <form id="add-user-form" autocomplete="off" onsubmit="return false;">
                 <div class="form-group">
                     <label for="new-user-domain"><i class="fas fa-id-badge"></i> Domain ID (Sicil No)</label>
-                    <input type="text" id="new-user-domain" placeholder="Domain ID / Sicil No giriniz" required>
+                    <input type="text" id="new-user-domain" name="tp_new_domain_nofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="Domain ID / Sicil No giriniz" required>
                 </div>
                 <div class="form-group">
                     <label for="new-user-pass"><i class="fas fa-lock"></i> Sicil / Domain ID Şifre</label>
                     <div class="password-wrapper">
-                        <input type="password" id="new-user-pass" placeholder="Şifrenizi giriniz" required>
+                        <input type="password" id="new-user-pass" name="tp_new_pass_nofill" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" placeholder="Şifrenizi giriniz" required>
                         <button type="button" class="toggle-password" onclick="togglePasswordVisibility('new-user-pass', this)" title="Şifreyi Göster/Gizle" tabindex="-1">
                             <i class="fas fa-eye"></i>
                         </button>
@@ -123,6 +128,43 @@
             <div class="info-item" style="margin-top: 16px;">
                 <i class="fas fa-info-circle text-success"></i>
                 <span>Hatların <strong>Sanal</strong> veya <strong>Fiziksel</strong> olduğu önceden belirlenmez; TestPortal'dan çekilirken hangi ağaçta olduğuna göre otomatik algılanır.</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Şifre Güncelleme Modalı -->
+<div id="update-pass-modal" style="display: none; position: fixed; inset: 0; background: rgba(5, 8, 18, 0.82); z-index: 9999; align-items: center; justify-content: center; padding: 1.5rem;" onclick="closeUpdatePassModal()">
+    <div class="card" style="width: 100%; max-width: 440px; border: 1px solid rgba(56, 189, 248, 0.35); box-shadow: 0 12px 40px rgba(0,0,0,0.65);" onclick="event.stopPropagation()">
+        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin: 0; font-size: 1rem;"><i class="fas fa-key" style="color: #38bdf8;"></i> TestPortal Şifresini Güncelle</h3>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeUpdatePassModal()">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="card-body">
+            <input type="hidden" id="upd-user-id">
+            <div style="margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.2); font-size: 0.85rem;">
+                <div><strong>Kullanıcı:</strong> <span id="upd-user-name">-</span></div>
+                <div style="margin-top: 3px;"><strong>Domain ID (Sicil):</strong> <code id="upd-user-domain">-</code></div>
+            </div>
+            <div class="form-group">
+                <label for="upd-user-pass"><i class="fas fa-lock"></i> Yeni TestPortal Şifresi</label>
+                <div class="password-wrapper">
+                    <input type="password" id="upd-user-pass" name="tp_upd_pass_nofill" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" placeholder="Yeni şifreyi giriniz" onkeydown="if(event.key==='Enter') submitUpdatePassword()">
+                    <button type="button" class="toggle-password" onclick="togglePasswordVisibility('upd-user-pass', this)" title="Şifreyi Göster/Gizle" tabindex="-1">
+                        <i class="fas fa-eye"></i>
+                    </button>
+                </div>
+            </div>
+            <small class="text-muted" style="display: block; margin-bottom: 14px; font-size: 0.79rem;">
+                <i class="fas fa-shield-alt" style="color: #10b981;"></i> Yeni şifre kaydedilmeden önce TestPortal üzerinden otomatik doğrulanır.
+            </small>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn btn-secondary" onclick="closeUpdatePassModal()">İptal</button>
+                <button type="button" class="btn btn-primary" id="btn-save-pass" onclick="submitUpdatePassword()">
+                    <i class="fas fa-check-circle"></i> Doğrula ve Güncelle
+                </button>
             </div>
         </div>
     </div>
@@ -208,20 +250,27 @@
                      <i class="fas fa-times-circle"></i> Data Yok
                    </span>`;
 
+            const safeNameJs = escapeHtml(u.name).replace(/'/g, "\\'");
+            const safeUserJs = escapeHtml(u.user).replace(/'/g, "\\'");
             tr.innerHTML = `
                 <td>${idx + 1}</td>
                 <td><strong>${escapeHtml(u.name)}</strong></td>
                 <td><code>${escapeHtml(u.user)}</code></td>
                 <td>${dataBadge}</td>
                 <td>
-                    <button class="btn btn-primary btn-sm btn-fetch-user" id="btn-fetch-${u.id}" onclick="fetchUserLines(${u.id}, '${escapeHtml(u.name)}')" title="${escapeHtml(u.name)} için TestPortal'dan güncel dataları çek">
+                    <button class="btn btn-primary btn-sm btn-fetch-user" id="btn-fetch-${u.id}" onclick="fetchUserLines(${u.id}, '${safeNameJs}')" title="${escapeHtml(u.name)} için TestPortal'dan güncel dataları çek">
                         <i class="fas fa-sync-alt"></i> Dataları Çek
                     </button>
                 </td>
                 <td>
-                    <button class="btn btn-secondary btn-sm text-danger" onclick="deleteSingleUser(${u.id}, '${escapeHtml(u.name)}')">
-                        <i class="fas fa-trash-alt"></i> Çıkar
-                    </button>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                        <button class="btn btn-secondary btn-sm" onclick="openUpdatePassModal(${u.id}, '${safeNameJs}', '${safeUserJs}')" title="Kullanıcının TestPortal Şifresini Güncelle" style="color: #38bdf8;">
+                            <i class="fas fa-key"></i> Şifre
+                        </button>
+                        <button class="btn btn-secondary btn-sm text-danger" onclick="deleteSingleUser(${u.id}, '${safeNameJs}')">
+                            <i class="fas fa-trash-alt"></i> Çıkar
+                        </button>
+                    </div>
                 </td>
             `;
             tbody.appendChild(tr);
@@ -295,6 +344,47 @@
             showToast(name + ' çıkarıldı.', 'success');
         } else {
             showToast(res.error || 'Kullanıcı silinemedi.', 'error');
+        }
+    }
+
+    function openUpdatePassModal(userId, userName, userDomain) {
+        document.getElementById('upd-user-id').value = userId;
+        document.getElementById('upd-user-name').textContent = userName;
+        document.getElementById('upd-user-domain').textContent = userDomain;
+        document.getElementById('upd-user-pass').value = '';
+        const modal = document.getElementById('update-pass-modal');
+        modal.style.display = 'flex';
+        setTimeout(() => document.getElementById('upd-user-pass').focus(), 80);
+    }
+
+    function closeUpdatePassModal() {
+        document.getElementById('update-pass-modal').style.display = 'none';
+    }
+
+    async function submitUpdatePassword() {
+        const userId = document.getElementById('upd-user-id').value;
+        const userName = document.getElementById('upd-user-name').textContent;
+        const newPassword = (document.getElementById('upd-user-pass').value || '').trim();
+
+        if (!newPassword) {
+            return showToast('Lütfen yeni şifreyi girin.', 'warning');
+        }
+
+        const btn = document.getElementById('btn-save-pass');
+        setLoading(btn, true, 'TestPortal Doğrulanıyor...');
+        try {
+            const res = await apiCall(`/api/users/${userId}/password`, 'PUT', { password: newPassword });
+            if (res.success) {
+                closeUpdatePassModal();
+                if (res.data) renderUsersUI(res.data);
+                showToast(res.message || `${userName} şifresi güncellendi.`, 'success');
+            } else {
+                showToast(res.error || 'Şifre doğrulanamadı veya güncellenemedi.', 'error');
+            }
+        } catch (e) {
+            showToast('Bağlantı hatası: ' + e.message, 'error');
+        } finally {
+            setLoading(btn, false);
         }
     }
 

@@ -1,0 +1,1290 @@
+{% extends "base.html" %}
+{% block title %}SSH / Log İzleyici - Otomasyon{% endblock %}
+{% block page_title %}SSH / Canlı Log İzleyici & ALM Kanıtı{% endblock %}
+
+{% block content %}
+<style>
+  .ssh-layout {
+    display: grid;
+    grid-template-columns: 290px 1fr;
+    gap: 1.1rem;
+    height: calc(100vh - 125px);
+    min-height: 640px;
+  }
+  @media (max-width: 980px) {
+    .ssh-layout {
+      grid-template-columns: 1fr;
+      height: auto;
+    }
+  }
+  .sys-sidebar {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sys-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 4px;
+  }
+  .sys-card {
+    width: 100%;
+    text-align: left;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    color: var(--text-primary, #e2e8f0);
+    cursor: pointer;
+    transition: all 0.16s ease;
+    position: relative;
+  }
+  .sys-card:hover {
+    background: rgba(0, 212, 255, 0.08);
+    border-color: rgba(0, 212, 255, 0.3);
+  }
+  .sys-card.active {
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.16), rgba(99, 102, 241, 0.16));
+    border-color: rgba(0, 212, 255, 0.55);
+    box-shadow: 0 0 12px rgba(0, 212, 255, 0.12);
+  }
+  .sys-btn-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  .sys-btn-name {
+    font-size: 0.84rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sys-btn-ip {
+    font-size: 0.68rem;
+    font-family: 'Consolas', monospace;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.35);
+    color: #7dd3fc;
+    flex-shrink: 0;
+  }
+  .sys-btn-desc {
+    font-size: 0.71rem;
+    color: var(--text-muted, #94a3b8);
+    line-height: 1.32;
+    margin-top: 2px;
+  }
+  .sys-card-actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+    justify-content: flex-end;
+  }
+  .mini-icon-btn {
+    padding: 3px 6px;
+    font-size: 0.68rem;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(15, 23, 42, 0.65);
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .mini-icon-btn:hover {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #fff;
+  }
+  .mini-icon-btn.danger:hover {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.6);
+    color: #fca5a5;
+  }
+
+  .ssh-main {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .actions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 8px;
+    max-height: 195px;
+    overflow-y: auto;
+    padding-right: 3px;
+  }
+  .action-card {
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1.5px solid rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    text-align: left;
+    color: var(--text-primary, #e2e8f0);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .action-card:hover {
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.07);
+  }
+  .action-card.selected {
+    border-color: #00d4ff;
+    background: rgba(0, 212, 255, 0.12);
+    box-shadow: 0 0 10px rgba(0, 212, 255, 0.14);
+  }
+  .action-card-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #f1f5f9;
+    margin-bottom: 3px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .action-card-desc {
+    font-size: 0.71rem;
+    color: #94a3b8;
+    line-height: 1.3;
+    margin-bottom: 6px;
+  }
+  .action-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 0.67rem;
+    color: #7dd3fc;
+    font-family: 'Consolas', monospace;
+  }
+  .tag-pill {
+    font-size: 0.63rem;
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-weight: 600;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .tag-stream { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .tag-step   { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.35); }
+  .tag-param  { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+
+  .controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .ctrl-input {
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    padding: 7px 11px;
+    color: #f8fafc;
+    font-size: 0.82rem;
+    outline: none;
+  }
+  .ctrl-input:focus {
+    border-color: #00d4ff;
+    box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.18);
+  }
+
+  .terminal-card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #070b14;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 12px;
+    min-height: 290px;
+  }
+  .terminal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 13px;
+    background: rgba(15, 23, 42, 0.95);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .term-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 500;
+  }
+  .status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #64748b;
+  }
+  .status-dot.connecting { background: #f59e0b; animation: pulseDot 1s infinite; }
+  .status-dot.running    { background: #10b981; box-shadow: 0 0 8px #10b981; animation: pulseDot 1.6s infinite; }
+  .status-dot.error      { background: #ef4444; }
+  .status-dot.closed     { background: #64748b; }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  .terminal-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 0.79rem;
+    line-height: 1.5;
+    color: #d1fae5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .term-line { margin: 0; }
+  .term-line.is-info  { color: #38bdf8; }
+  .term-line.is-step  { color: #c084fc; font-weight: 600; }
+  .term-line.is-err   { color: #f87171; font-weight: 600; }
+  .term-line.is-es    { color: #fde047; background: rgba(234, 179, 8, 0.14); padding: 1px 4px; border-radius: 3px; }
+  .term-line.is-match { background: rgba(0, 212, 255, 0.2); color: #fff; }
+
+  .terminal-cmd-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #0d1424;
+    border-top: 1px solid rgba(56, 189, 248, 0.2);
+  }
+  .terminal-cmd-prompt {
+    color: #34d399;
+    font-family: 'Consolas', monospace;
+    font-weight: 700;
+    font-size: 0.9rem;
+    user-select: none;
+  }
+  .terminal-cmd-input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #f8fafc;
+    font-family: 'Consolas', monospace;
+    font-size: 0.83rem;
+  }
+  .terminal-cmd-input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Modals */
+  .ssh-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.76);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    padding: 16px;
+  }
+  .ssh-modal-backdrop.open { display: flex; }
+  .ssh-modal {
+    width: 100%;
+    max-width: 560px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #0f172a;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  }
+  .ssh-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .ssh-modal-header h3 {
+    margin: 0;
+    font-size: 1rem;
+    color: #f1f5f9;
+  }
+  .form-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .form-field label {
+    font-size: 0.76rem;
+    color: #94a3b8;
+    font-weight: 500;
+  }
+  .form-field textarea {
+    resize: vertical;
+    min-height: 92px;
+    font-family: 'Consolas', monospace;
+    line-height: 1.45;
+  }
+  .form-hint {
+    font-size: 0.71rem;
+    color: #7dd3fc;
+    margin-top: 2px;
+  }
+  .chk-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: #cbd5e1;
+    margin: 6px 0;
+    cursor: pointer;
+  }
+  .ssh-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+  }
+</style>
+
+<div class="ssh-layout">
+  <!-- SOL: SİSTEMLER -->
+  <div class="card sys-sidebar" style="padding: 12px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+      <span style="font-size:0.86rem; font-weight:700; color:#e2e8f0;">
+        <i class="fa-solid fa-server" style="color:#00d4ff; margin-right:6px;"></i>SSH Sistemleri
+      </span>
+      <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="openSystemModal(null)">
+        <i class="fa-solid fa-plus"></i> Yeni Sistem
+      </button>
+    </div>
+    <div id="sysList" class="sys-list"></div>
+  </div>
+
+  <!-- SAĞ: SORGULAR + TERMİNAL -->
+  <div class="ssh-main">
+    <!-- ÜST PANEL: SEÇİLİ SİSTEM VE SORGULAR -->
+    <div class="card" style="padding: 13px 15px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:9px;">
+        <div>
+          <h3 id="selectedSysTitle" style="margin:0; font-size:0.98rem; color:#f8fafc;">Sistem Seçin</h3>
+          <div id="selectedSysMeta" style="font-size:0.75rem; color:#94a3b8; margin-top:2px;"></div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" onclick="editCurrentSystem()" title="Bu sistemin IP, Port, Kullanıcı Adı ve Şifresini düzenle">
+            <i class="fa-solid fa-gear"></i> IP & Şifre Düzenle
+          </button>
+          <button class="btn btn-primary btn-sm" onclick="openActionModal(null)" title="Bu sisteme yeni sorgu veya adım zinciri ekle">
+            <i class="fa-solid fa-plus"></i> Yeni Sorgu Ekle
+          </button>
+        </div>
+      </div>
+
+      <div id="actionsGrid" class="actions-grid"></div>
+
+      <!-- KONTROL ÇUBUĞU -->
+      <div class="controls-bar">
+        <!-- SADECE needs_filter === true OLAN SORGULARDA GÖRÜNÜR -->
+        <div id="sshFilterWrap" style="display:none; flex:1; min-width:220px;">
+          <input type="text" id="sshFilterInput" name="ssh_param_nofill" autocomplete="off" class="ctrl-input" style="width:100%;" placeholder="Parametre / MSISDN / TID giriniz..." />
+        </div>
+
+        <div id="sessionButtons" style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-left:auto;">
+          <!-- JS tarafından oturum durumuna göre dinamik çizilir -->
+        </div>
+      </div>
+    </div>
+
+    <!-- ALT PANEL: İNTERAKTİF TERMİNAL -->
+    <div class="terminal-card">
+      <div class="terminal-header">
+        <div class="term-status">
+          <span id="termStatusDot" class="status-dot closed"></span>
+          <span id="termStatusText" style="color:#cbd5e1;">Bağlantı yok — Bir sorgu seçip oturumu başlatın</span>
+          <span id="termLineCount" style="font-size:0.72rem; color:#64748b; margin-left:4px;">(0 satır)</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <input type="search" id="termSearchInput" name="ssh_term_search_nofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" class="ctrl-input" style="padding:4px 9px; font-size:0.75rem; width:165px;" placeholder="Ekranda ara..." oninput="filterTerminalView()" />
+          <button class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="clearTerminalView()" title="Ekrandaki satırları temizle">
+            <i class="fa-solid fa-eraser"></i> Temizle
+          </button>
+          <button id="btnDownloadAlm" class="btn btn-success btn-sm" style="padding:4px 10px; font-size:0.74rem;" onclick="downloadAlmLog()" disabled>
+            <i class="fa-solid fa-file-arrow-down"></i> ALM Kanıtı (.txt)
+          </button>
+        </div>
+      </div>
+
+      <div id="sshTerminal" class="terminal-body">
+        <div class="term-line is-info">» Hoş geldiniz! Sol menüden bir SSH sistemi ve sorgu seçip "Oturumu Başlat"a tıklayın.</div>
+        <div class="term-line is-info">» Adım adım kullanım: İlk sorguyu (X) çalıştırdıktan sonra oturumu kapatmadan başka bir sorguyu (Y) seçip "Aktif Oturumda Çalıştır"a basabilir veya aşağıdaki komut satırından elle komut gönderebilirsiniz.</div>
+      </div>
+
+      <!-- İNTERAKTİF KOMUT GİRİŞ ÇUBUĞU -->
+      <div class="terminal-cmd-bar">
+        <span class="terminal-cmd-prompt">$</span>
+        <input type="text" id="termCmdInput" name="ssh_manual_cmd_nofill" autocomplete="off" class="terminal-cmd-input" placeholder="Aktif SSH oturumuna adım adım manuel komut yazıp Enter'a basın..." disabled onkeydown="handleTermCmdKey(event)" />
+        <button id="btnSendCmd" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:0.75rem;" onclick="sendManualCommand()" disabled>
+          <i class="fa-solid fa-paper-plane"></i> Gönder
+        </button>
+        <button id="btnBarCtrlC" class="btn btn-warning btn-sm" style="padding:4px 9px; font-size:0.75rem;" onclick="sendCtrlC()" disabled title="Çalışan komutu (tail -f vb.) durdur, oturum açık kalsın">
+          Ctrl+C
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 1: SİSTEM EKLE / DÜZENLE (IP & ŞİFRE) -->
+<div id="systemModal" class="ssh-modal-backdrop" onclick="if(event.target===this) closeSystemModal()">
+  <div class="ssh-modal">
+    <div class="ssh-modal-header">
+      <h3 id="sysModalTitle"><i class="fa-solid fa-server" style="color:#00d4ff; margin-right:6px;"></i>SSH Sistemi Düzenle</h3>
+      <button class="mini-icon-btn" onclick="closeSystemModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <input type="hidden" id="sysFormId" />
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Sistem Adı *</label>
+        <input type="text" id="sysFormName" class="ctrl-input" placeholder="Örn: ES (Emergency Services)" />
+      </div>
+      <div class="form-field">
+        <label>Kısa Etiket / IP Özeti</label>
+        <input type="text" id="sysFormBadge" class="ctrl-input" placeholder="Örn: 10.132.1.22" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Varsayılan Sunucu IP (Host)</label>
+        <input type="text" id="sysFormHost" class="ctrl-input" placeholder="Örn: 10.248.68.165" />
+      </div>
+      <div class="form-field">
+        <label>SSH Port</label>
+        <input type="number" id="sysFormPort" class="ctrl-input" value="22" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Kullanıcı Adı</label>
+        <input type="text" id="sysFormUser" autocomplete="off" class="ctrl-input" placeholder="Örn: root veya sicil" />
+      </div>
+      <div class="form-field">
+        <label>Şifre</label>
+        <div style="display:flex; gap:5px;">
+          <input type="password" id="sysFormPass" autocomplete="new-password" class="ctrl-input" style="flex:1;" placeholder="SSH şifresi" />
+          <button type="button" class="mini-icon-btn" onclick="togglePassVisibility('sysFormPass')"><i class="fa-solid fa-eye"></i></button>
+        </div>
+      </div>
+    </div>
+    <div class="form-field">
+      <label>Açıklama</label>
+      <input type="text" id="sysFormDesc" class="ctrl-input" placeholder="Sistem hakkında kısa bilgi" />
+    </div>
+    <label id="sysApplyAllRow" class="chk-row">
+      <input type="checkbox" id="sysFormApplyAll" />
+      <span>Bu IP, Port, Kullanıcı Adı ve Şifreyi bu sistemdeki <b>tüm mevcut sorgulara</b> da uygula</span>
+    </label>
+    <div class="ssh-modal-footer">
+      <button class="btn btn-secondary btn-sm" onclick="closeSystemModal()">İptal</button>
+      <button class="btn btn-primary btn-sm" onclick="saveSystemForm()"><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: SORGU / ADIM ZİNCİRİ EKLE / DÜZENLE -->
+<div id="actionModal" class="ssh-modal-backdrop" onclick="if(event.target===this) closeActionModal()">
+  <div class="ssh-modal">
+    <div class="ssh-modal-header">
+      <h3 id="actModalTitle"><i class="fa-solid fa-terminal" style="color:#00d4ff; margin-right:6px;"></i>Sorgu Ekle / Düzenle</h3>
+      <button class="mini-icon-btn" onclick="closeActionModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <input type="hidden" id="actFormId" />
+    <div class="form-field">
+      <label>Sorgu Adı *</label>
+      <input type="text" id="actFormName" class="ctrl-input" placeholder="Örn: ASB Fonksiyonel Canlı Log" />
+    </div>
+    <div class="form-field">
+      <label>Kısa Açıklama</label>
+      <input type="text" id="actFormDesc" class="ctrl-input" placeholder="Bu sorgu ne iş yapar?" />
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Sunucu IP (Boş bırakılırsa sistem IP'si)</label>
+        <input type="text" id="actFormHost" class="ctrl-input" placeholder="Farklı IP varsa yazın" />
+      </div>
+      <div class="form-field">
+        <label>Port</label>
+        <input type="number" id="actFormPort" class="ctrl-input" value="22" />
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-field">
+        <label>Kullanıcı Adı (Boş ise sistem varsayılanı)</label>
+        <input type="text" id="actFormUser" autocomplete="off" class="ctrl-input" placeholder="Kullanıcı adı" />
+      </div>
+      <div class="form-field">
+        <label>Şifre (Boş ise sistem varsayılanı)</label>
+        <div style="display:flex; gap:5px;">
+          <input type="password" id="actFormPass" autocomplete="new-password" class="ctrl-input" style="flex:1;" placeholder="Şifre" />
+          <button type="button" class="mini-icon-btn" onclick="togglePassVisibility('actFormPass')"><i class="fa-solid fa-eye"></i></button>
+        </div>
+      </div>
+    </div>
+    <div class="form-field">
+      <label>Çalıştırılacak Komut(lar) * (Her satır ayrı bir adım olarak sırayla çalışır)</label>
+      <textarea id="actFormCmd" class="ctrl-input" placeholder="cd /var/log/uygulama&#10;tail -n 100 -f app.log"></textarea>
+      <div class="form-hint">
+        İpucu: Parametre gerekmiyorsa direkt komut yazın. MSISDN/TID/filtre gerekiyorsa komut içinde <code>{FILTER}</code> (veya <code>{RAW_MSISDN}</code>) kullanın.
+      </div>
+    </div>
+    <label class="chk-row">
+      <input type="checkbox" id="actFormNeedsFilter" onchange="toggleFilterPlaceholderField()" />
+      <span>Bu sorgu parametre / filtre kutusu ister (MSISDN, TID, kelime vb.)</span>
+    </label>
+    <div id="actFormFilterPhWrap" class="form-field" style="display:none; margin-top:4px;">
+      <label>Parametre Kutusu İpucu Metni (Placeholder)</label>
+      <input type="text" id="actFormFilterPh" class="ctrl-input" placeholder="Örn: 5513599452 (MSISDN) veya TID giriniz" />
+    </div>
+    <label class="chk-row">
+      <input type="checkbox" id="actFormIsStream" />
+      <span>Canlı akış komutu (tail -f gibi sürekli akan log)</span>
+    </label>
+    <div class="ssh-modal-footer">
+      <button class="btn btn-secondary btn-sm" onclick="closeActionModal()">İptal</button>
+      <button class="btn btn-primary btn-sm" onclick="saveActionForm()"><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let SYSTEMS = {{ systems | tojson }};
+  let selectedSystemId = SYSTEMS.length ? SYSTEMS[0].id : null;
+  let selectedActionId = null;
+
+  // Aktif SSH oturum state
+  let activeSessionId = null;
+  let activeSessionStatus = 'closed'; // 'closed' | 'connecting' | 'running' | 'error'
+  let activeSessionHost = '';
+  let activeSessionUser = '';
+  let pollTimer = null;
+  let pollOffset = 0;
+  let terminalLines = [];
+  let cmdHistory = [];
+  let cmdHistoryIdx = -1;
+
+  function escHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getSelectedSystem() {
+    return SYSTEMS.find(s => s.id === selectedSystemId) || null;
+  }
+
+  function getSelectedAction() {
+    const sys = getSelectedSystem();
+    if (!sys) return null;
+    return (sys.actions || []).find(a => a.id === selectedActionId) || null;
+  }
+
+  function renderSystems() {
+    const list = document.getElementById('sysList');
+    if (!SYSTEMS.length) {
+      list.innerHTML = '<div style="color:#94a3b8; font-size:0.8rem; padding:12px;">Henüz sistem yok. "+ Yeni Sistem" ile ekleyin.</div>';
+      return;
+    }
+    list.innerHTML = SYSTEMS.map(s => {
+      const isActive = s.id === selectedSystemId;
+      return `
+        <div class="sys-card ${isActive ? 'active' : ''}" onclick="selectSystem('${s.id}')">
+          <div class="sys-btn-top">
+            <span class="sys-btn-name">
+              <i class="fa-solid ${escHtml(s.icon || 'fa-server')}" style="color:#00d4ff;"></i>
+              <span>${escHtml(s.name)}</span>
+            </span>
+            <span class="sys-btn-ip">${escHtml(s.badge || s.default_host || '-')}</span>
+          </div>
+          <div class="sys-btn-desc">${escHtml(s.description || '')}</div>
+          <div class="sys-card-actions">
+            <button class="mini-icon-btn" title="IP / Şifre / Ad Düzenle" onclick="event.stopPropagation(); openSystemModal('${s.id}')">
+              <i class="fa-solid fa-pen"></i>
+            </button>
+            <button class="mini-icon-btn danger" title="Sistemi Sil" onclick="event.stopPropagation(); deleteSystem('${s.id}')">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function resetTerminalForSystemSwitch(sysName) {
+    if (activeSessionId && (activeSessionStatus === 'running' || activeSessionStatus === 'connecting')) {
+      const oldId = activeSessionId;
+      fetch(`/api/ssh/stop/${oldId}`, { method: 'POST' }).catch(() => {});
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    activeSessionId = null;
+    activeSessionHost = '';
+    activeSessionUser = '';
+    pollOffset = 0;
+    terminalLines = [];
+    document.getElementById('btnDownloadAlm').disabled = true;
+    const searchEl = document.getElementById('termSearchInput');
+    if (searchEl) searchEl.value = '';
+    document.getElementById('termLineCount').textContent = '(0 satır)';
+    setStatusUI('closed', 'Bağlantı yok — Bir sorgu seçip oturumu başlatın');
+    const term = document.getElementById('sshTerminal');
+    term.innerHTML = `<div class="term-line is-info">» ${escHtml(sysName || 'Sistem')} seçildi. Bir sorgu seçip "Oturumu Başlat" veya "Boş SSH Aç" ile bağlanabilirsiniz.</div>`;
+  }
+
+  function selectSystem(sysId) {
+    const prevSysId = selectedSystemId;
+    const isSwitchingSystem = Boolean(prevSysId && prevSysId !== sysId);
+    selectedSystemId = sysId;
+    const sys = getSelectedSystem();
+    if (sys && sys.actions && sys.actions.length) {
+      if (!sys.actions.some(a => a.id === selectedActionId)) {
+        selectedActionId = sys.actions[0].id;
+      }
+    } else {
+      selectedActionId = null;
+    }
+    if (isSwitchingSystem) {
+      resetTerminalForSystemSwitch(sys ? sys.name : '');
+    }
+    renderSystems();
+    renderSelectedSystem();
+  }
+
+  function renderSelectedSystem() {
+    const sys = getSelectedSystem();
+    const titleEl = document.getElementById('selectedSysTitle');
+    const metaEl = document.getElementById('selectedSysMeta');
+    const gridEl = document.getElementById('actionsGrid');
+
+    if (!sys) {
+      titleEl.textContent = 'Sistem Seçilmedi';
+      metaEl.textContent = '';
+      gridEl.innerHTML = '';
+      renderControlsBar();
+      return;
+    }
+
+    titleEl.innerHTML = `<i class="fa-solid ${escHtml(sys.icon || 'fa-server')}" style="color:#00d4ff; margin-right:6px;"></i>${escHtml(sys.name)}`;
+    const userDisp = sys.default_user ? sys.default_user : '(TestPortal / boş)';
+    metaEl.innerHTML = `Varsayılan Sunucu: <code style="color:#7dd3fc;">${escHtml(sys.default_host || '-')}:${sys.default_port || 22}</code> &nbsp;|&nbsp; Kullanıcı: <code style="color:#cbd5e1;">${escHtml(userDisp)}</code>`;
+
+    const actions = sys.actions || [];
+    if (!actions.length) {
+      gridEl.innerHTML = `<div style="grid-column:1/-1; padding:14px; color:#94a3b8; font-size:0.8rem; border:1px dashed rgba(255,255,255,0.12); border-radius:9px;">
+        Bu sistemde henüz kayıtlı sorgu yok. Sağ üstteki <b>"+ Yeni Sorgu Ekle"</b> butonuyla sorgu ekleyebilir veya doğrudan <b>"Boş SSH Aç"</b> ile bağlanabilirsiniz.
+      </div>`;
+    } else {
+      gridEl.innerHTML = actions.map(a => {
+        const isSel = a.id === selectedActionId;
+        const stepCount = String(a.command || '').split('\n').filter(l => l.trim()).length;
+        return `
+          <div class="action-card ${isSel ? 'selected' : ''}" onclick="selectAction('${a.id}')">
+            <div>
+              <div class="action-card-title">
+                <span>${escHtml(a.name)}</span>
+                <div style="display:flex; gap:4px; flex-shrink:0;">
+                  <button class="mini-icon-btn" title="Sorguyu Düzenle" onclick="event.stopPropagation(); openActionModal('${a.id}')"><i class="fa-solid fa-pen"></i></button>
+                  <button class="mini-icon-btn danger" title="Sorguyu Sil" onclick="event.stopPropagation(); deleteAction('${a.id}')"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>
+              <div class="action-card-desc">${escHtml(a.desc || '')}</div>
+            </div>
+            <div class="action-card-meta">
+              <span><i class="fa-solid fa-network-wired" style="opacity:0.7;"></i> ${escHtml(a.host || sys.default_host || '-')}</span>
+              <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                ${a.needs_filter ? '<span class="tag-pill tag-param">Parametreli</span>' : ''}
+                ${stepCount > 1 ? `<span class="tag-pill tag-step">${stepCount} Adım</span>` : ''}
+                <span class="tag-pill ${a.is_stream ? 'tag-stream' : 'tag-step'}">${a.is_stream ? 'CANLI' : 'SORGULA'}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    renderControlsBar();
+  }
+
+  function selectAction(actId) {
+    selectedActionId = actId;
+    renderSelectedSystem();
+  }
+
+  function renderControlsBar() {
+    const sys = getSelectedSystem();
+    const act = getSelectedAction();
+    const filterWrap = document.getElementById('sshFilterWrap');
+    const filterInput = document.getElementById('sshFilterInput');
+    const btnBox = document.getElementById('sessionButtons');
+
+    // SADECE needs_filter === true olan sorgularda parametre kutusunu göster!
+    if (act && act.needs_filter) {
+      filterWrap.style.display = 'block';
+      filterInput.placeholder = act.filter_placeholder || 'Parametre / MSISDN / TID giriniz...';
+    } else {
+      filterWrap.style.display = 'none';
+      filterInput.value = '';
+    }
+
+    const isRunning = activeSessionId && (activeSessionStatus === 'running' || activeSessionStatus === 'connecting');
+    const targetHost = (act && act.host) ? act.host : (sys ? sys.default_host : '');
+    const sameHost = isRunning && activeSessionHost && targetHost && (activeSessionHost === targetHost);
+
+    let html = '';
+    if (!isRunning) {
+      if (act) {
+        html += `<button class="btn btn-primary btn-sm" onclick="startSshSession(false)">
+          <i class="fa-solid fa-play"></i> Oturumu Başlat
+        </button>`;
+      }
+      if (sys) {
+        html += `<button class="btn btn-secondary btn-sm" onclick="startSshSession(true)" title="Sorgu çalıştırmadan boş interaktif SSH oturumu aç">
+          <i class="fa-solid fa-terminal"></i> Boş SSH Aç
+        </button>`;
+      }
+    } else {
+      if (act && sameHost) {
+        html += `<button class="btn btn-success btn-sm" onclick="runSelectedActionInActiveSession()" title="Açık SSH oturumunu kapatmadan bu sorguyu sonraki adım olarak çalıştır">
+          <i class="fa-solid fa-forward-step"></i> Aktif Oturumda Çalıştır (Sonraki Adım)
+        </button>`;
+      } else if (act && !sameHost) {
+        html += `<button class="btn btn-primary btn-sm" onclick="startSshSession(false)" title="Mevcut oturumu kapatıp ${escHtml(targetHost)} sunucusunda yeni oturum aç">
+          <i class="fa-solid fa-rotate"></i> Yeni Sunucuda Başlat (${escHtml(targetHost)})
+        </button>`;
+      }
+      html += `<button class="btn btn-warning btn-sm" onclick="sendCtrlC()" title="Çalışan tail -f vb. komutu durdur, SSH oturumu açık kalsın">
+        <i class="fa-solid fa-bolt"></i> Ctrl+C
+      </button>`;
+      html += `<button class="btn btn-danger btn-sm" onclick="stopSshSession()">
+        <i class="fa-solid fa-stop"></i> Bağlantıyı Kapat
+      </button>`;
+    }
+    btnBox.innerHTML = html;
+
+    // Alt manuel komut çubuğu durumu
+    const cmdInput = document.getElementById('termCmdInput');
+    const btnSend = document.getElementById('btnSendCmd');
+    const btnBarCtrlC = document.getElementById('btnBarCtrlC');
+    const enableCmd = Boolean(activeSessionId && activeSessionStatus === 'running');
+    cmdInput.disabled = !enableCmd;
+    btnSend.disabled = !enableCmd;
+    btnBarCtrlC.disabled = !enableCmd;
+  }
+
+  // ===================== SSH OTURUM İŞLEMLERİ =====================
+
+  async function startSshSession(blankShell) {
+    const sys = getSelectedSystem();
+    const act = blankShell ? null : getSelectedAction();
+    if (!sys) return;
+
+    const filterText = (act && act.needs_filter) ? document.getElementById('sshFilterInput').value.trim() : '';
+    if (act && act.needs_filter && !filterText) {
+      showToast('Bu sorgu için parametre/filtre bilgisini girin.', 'error');
+      document.getElementById('sshFilterInput').focus();
+      return;
+    }
+
+    // Önceki açık oturum varsa kapat
+    if (activeSessionId && (activeSessionStatus === 'running' || activeSessionStatus === 'connecting')) {
+      await fetch(`/api/ssh/stop/${activeSessionId}`, { method: 'POST' }).catch(() => {});
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    terminalLines = [];
+    pollOffset = 0;
+    document.getElementById('sshTerminal').innerHTML = '';
+    setStatusUI('connecting', 'SSH bağlantısı kuruluyor...');
+
+    try {
+      const resp = await fetch('/api/ssh/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_id: sys.id,
+          action_id: act ? act.id : '',
+          filter_text: filterText,
+        })
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        setStatusUI('error', json.error || 'Oturum başlatılamadı');
+        appendLocalLine(`[HATA] ${json.error || 'Oturum başlatılamadı'}`, 'is-err');
+        return;
+      }
+      const d = json.data;
+      activeSessionId = d.session_id;
+      activeSessionHost = d.host || '';
+      activeSessionUser = d.user || '';
+      activeSessionStatus = 'connecting';
+      document.getElementById('btnDownloadAlm').disabled = false;
+      renderControlsBar();
+      startPolling();
+    } catch (e) {
+      setStatusUI('error', 'Sunucu iletişim hatası');
+      appendLocalLine(`[HATA] ${e.message}`, 'is-err');
+    }
+  }
+
+  async function runSelectedActionInActiveSession() {
+    if (!activeSessionId || activeSessionStatus !== 'running') {
+      showToast('Aktif açık SSH oturumu yok.', 'error');
+      return;
+    }
+    const sys = getSelectedSystem();
+    const act = getSelectedAction();
+    if (!act) return;
+
+    const filterText = act.needs_filter ? document.getElementById('sshFilterInput').value.trim() : '';
+    if (act.needs_filter && !filterText) {
+      showToast('Bu sorgu için parametre/filtre bilgisini girin.', 'error');
+      document.getElementById('sshFilterInput').focus();
+      return;
+    }
+
+    try {
+      const resp = await fetch(`/api/ssh/send/${activeSessionId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_id: sys ? sys.id : '',
+          action_id: act.id,
+          filter_text: filterText,
+        })
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Sorgu gönderilemedi', 'error');
+      } else {
+        showToast(`"${act.name}" aktif oturumda çalıştırıldı.`, 'success');
+      }
+    } catch (e) {
+      showToast('Komut gönderme hatası: ' + e.message, 'error');
+    }
+  }
+
+  async function sendManualCommand() {
+    if (!activeSessionId || activeSessionStatus !== 'running') return;
+    const input = document.getElementById('termCmdInput');
+    const cmd = input.value.trim();
+    if (!cmd) return;
+
+    cmdHistory.push(cmd);
+    cmdHistoryIdx = cmdHistory.length;
+    input.value = '';
+
+    try {
+      const resp = await fetch(`/api/ssh/send/${activeSessionId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command_text: cmd })
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Komut gönderilemedi', 'error');
+      }
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  function handleTermCmdKey(ev) {
+    const input = document.getElementById('termCmdInput');
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      sendManualCommand();
+    } else if (ev.key === 'ArrowUp') {
+      if (cmdHistory.length && cmdHistoryIdx > 0) {
+        ev.preventDefault();
+        cmdHistoryIdx--;
+        input.value = cmdHistory[cmdHistoryIdx];
+      }
+    } else if (ev.key === 'ArrowDown') {
+      if (cmdHistoryIdx < cmdHistory.length - 1) {
+        ev.preventDefault();
+        cmdHistoryIdx++;
+        input.value = cmdHistory[cmdHistoryIdx];
+      } else {
+        cmdHistoryIdx = cmdHistory.length;
+        input.value = '';
+      }
+    }
+  }
+
+  async function sendCtrlC() {
+    if (!activeSessionId) return;
+    try {
+      const resp = await fetch(`/api/ssh/ctrl-c/${activeSessionId}`, { method: 'POST' });
+      const json = await resp.json();
+      if (!json.success) showToast(json.error || 'Ctrl+C gönderilemedi', 'error');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  async function stopSshSession() {
+    if (!activeSessionId) return;
+    try {
+      await fetch(`/api/ssh/stop/${activeSessionId}`, { method: 'POST' });
+    } catch (_) {}
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    setStatusUI('closed', `Oturum kapatıldı (${activeSessionUser}@${activeSessionHost})`);
+    renderControlsBar();
+  }
+
+  function startPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollOnce();
+    pollTimer = setInterval(pollOnce, 750);
+  }
+
+  async function pollOnce() {
+    if (!activeSessionId) return;
+    try {
+      const resp = await fetch(`/api/ssh/poll/${activeSessionId}?offset=${pollOffset}`);
+      const json = await resp.json();
+      if (!json.success) return;
+      const d = json.data;
+      if (d.lines && d.lines.length) {
+        d.lines.forEach(line => {
+          terminalLines.push(line);
+          appendRenderedLine(line);
+        });
+        pollOffset = d.next_offset;
+        document.getElementById('termLineCount').textContent = `(${terminalLines.length} satır)`;
+        const term = document.getElementById('sshTerminal');
+        term.scrollTop = term.scrollHeight;
+      }
+
+      if (d.status !== activeSessionStatus) {
+        activeSessionStatus = d.status;
+        if (d.status === 'running') {
+          setStatusUI('running', `Canlı Oturum Açık: ${d.user}@${d.host}`);
+        } else if (d.status === 'connecting') {
+          setStatusUI('connecting', `Bağlanıyor: ${d.user}@${d.host}...`);
+        } else if (d.status === 'error') {
+          setStatusUI('error', `Hata: ${d.error || 'Bağlantı başarısız'}`);
+          if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        } else {
+          setStatusUI('closed', `Oturum kapandı (${d.user}@${d.host})`);
+          if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        }
+        renderControlsBar();
+      }
+    } catch (_) {}
+  }
+
+  function setStatusUI(status, text) {
+    activeSessionStatus = status;
+    const dot = document.getElementById('termStatusDot');
+    dot.className = `status-dot ${status}`;
+    document.getElementById('termStatusText').textContent = text;
+  }
+
+  function classifyLine(line) {
+    if (line.includes('[HATA]')) return 'is-err';
+    if (line.includes('[YENİ ADIM]') || line.includes('[ADIM ')) return 'is-step';
+    if (line.includes('[ES KOD ')) return 'is-es';
+    if (line.includes('[BİLGİ]') || line.includes('[BAĞLANDI]') || line.includes('[Ctrl+C')) return 'is-info';
+    return '';
+  }
+
+  function appendRenderedLine(line) {
+    const term = document.getElementById('sshTerminal');
+    const q = (document.getElementById('termSearchInput').value || '').trim().toLowerCase();
+    const div = document.createElement('div');
+    let cls = classifyLine(line);
+    if (q) {
+      if (!line.toLowerCase().includes(q)) return;
+      cls += ' is-match';
+    }
+    div.className = `term-line ${cls}`;
+    div.textContent = line;
+    term.appendChild(div);
+  }
+
+  function appendLocalLine(line, cls) {
+    const term = document.getElementById('sshTerminal');
+    const div = document.createElement('div');
+    div.className = `term-line ${cls || ''}`;
+    div.textContent = line;
+    term.appendChild(div);
+    term.scrollTop = term.scrollHeight;
+  }
+
+  function filterTerminalView() {
+    const term = document.getElementById('sshTerminal');
+    term.innerHTML = '';
+    terminalLines.forEach(l => appendRenderedLine(l));
+    term.scrollTop = term.scrollHeight;
+  }
+
+  function clearTerminalView() {
+    terminalLines = [];
+    document.getElementById('sshTerminal').innerHTML = '';
+    document.getElementById('termLineCount').textContent = '(0 satır)';
+  }
+
+  function downloadAlmLog() {
+    if (!activeSessionId) return;
+    window.location.href = `/api/ssh/download/${activeSessionId}`;
+  }
+
+  // ===================== SİSTEM CRUD MODALI =====================
+
+  function togglePassVisibility(inputId) {
+    const el = document.getElementById(inputId);
+    el.type = el.type === 'password' ? 'text' : 'password';
+  }
+
+  function editCurrentSystem() {
+    if (!selectedSystemId) return;
+    openSystemModal(selectedSystemId);
+  }
+
+  function openSystemModal(sysId) {
+    const sys = sysId ? SYSTEMS.find(s => s.id === sysId) : null;
+    document.getElementById('sysModalTitle').innerHTML = sys
+      ? '<i class="fa-solid fa-pen" style="color:#00d4ff; margin-right:6px;"></i>SSH Sistemini & IP/Şifreyi Düzenle'
+      : '<i class="fa-solid fa-plus" style="color:#00d4ff; margin-right:6px;"></i>Yeni SSH Sistemi Ekle';
+    document.getElementById('sysFormId').value = sys ? sys.id : '';
+    document.getElementById('sysFormName').value = sys ? sys.name : '';
+    document.getElementById('sysFormBadge').value = sys ? (sys.badge || '') : '';
+    document.getElementById('sysFormHost').value = sys ? (sys.default_host || '') : '';
+    document.getElementById('sysFormPort').value = sys ? (sys.default_port || 22) : 22;
+    document.getElementById('sysFormUser').value = sys ? (sys.default_user || '') : '';
+    document.getElementById('sysFormPass').value = sys ? (sys.default_pass || '') : '';
+    document.getElementById('sysFormPass').type = 'password';
+    document.getElementById('sysFormDesc').value = sys ? (sys.description || '') : '';
+    document.getElementById('sysFormApplyAll').checked = false;
+    document.getElementById('sysApplyAllRow').style.display = sys ? 'flex' : 'none';
+    document.getElementById('systemModal').classList.add('open');
+  }
+
+  function closeSystemModal() {
+    document.getElementById('systemModal').classList.remove('open');
+  }
+
+  async function saveSystemForm() {
+    const payload = {
+      id: document.getElementById('sysFormId').value.trim(),
+      name: document.getElementById('sysFormName').value.trim(),
+      badge: document.getElementById('sysFormBadge').value.trim(),
+      default_host: document.getElementById('sysFormHost').value.trim(),
+      default_port: parseInt(document.getElementById('sysFormPort').value || '22', 10),
+      default_user: document.getElementById('sysFormUser').value.trim(),
+      default_pass: document.getElementById('sysFormPass').value,
+      description: document.getElementById('sysFormDesc').value.trim(),
+      apply_to_actions: document.getElementById('sysFormApplyAll').checked,
+    };
+    if (!payload.name) {
+      showToast('Sistem adı boş olamaz.', 'error');
+      return;
+    }
+    try {
+      const resp = await fetch('/api/ssh/systems', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Kaydedilemedi', 'error');
+        return;
+      }
+      SYSTEMS = json.data.systems;
+      selectedSystemId = json.data.system_id;
+      closeSystemModal();
+      selectSystem(selectedSystemId);
+      showToast('SSH sistemi kaydedildi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  async function deleteSystem(sysId) {
+    const sys = SYSTEMS.find(s => s.id === sysId);
+    if (!sys) return;
+    if (!confirm(`"${sys.name}" sistemini ve altındaki tüm sorguları silmek istiyor musunuz?`)) return;
+    try {
+      const resp = await fetch(`/api/ssh/systems/${sysId}`, { method: 'DELETE' });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Silinemedi', 'error');
+        return;
+      }
+      SYSTEMS = json.data.systems;
+      if (selectedSystemId === sysId) {
+        selectedSystemId = SYSTEMS.length ? SYSTEMS[0].id : null;
+        selectedActionId = null;
+      }
+      renderSystems();
+      renderSelectedSystem();
+      showToast('Sistem silindi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  // ===================== SORGU (ACTION) CRUD MODALI =====================
+
+  function toggleFilterPlaceholderField() {
+    const chk = document.getElementById('actFormNeedsFilter').checked;
+    document.getElementById('actFormFilterPhWrap').style.display = chk ? 'flex' : 'none';
+  }
+
+  function openActionModal(actId) {
+    const sys = getSelectedSystem();
+    if (!sys) {
+      showToast('Önce bir sistem seçin.', 'error');
+      return;
+    }
+    const act = actId ? (sys.actions || []).find(a => a.id === actId) : null;
+    document.getElementById('actModalTitle').innerHTML = act
+      ? '<i class="fa-solid fa-pen" style="color:#00d4ff; margin-right:6px;"></i>Sorguyu Düzenle'
+      : `<i class="fa-solid fa-plus" style="color:#00d4ff; margin-right:6px;"></i>${escHtml(sys.name)} — Yeni Sorgu Ekle`;
+    document.getElementById('actFormId').value = act ? act.id : '';
+    document.getElementById('actFormName').value = act ? act.name : '';
+    document.getElementById('actFormDesc').value = act ? (act.desc || '') : '';
+    document.getElementById('actFormHost').value = act ? (act.host || '') : (sys.default_host || '');
+    document.getElementById('actFormPort').value = act ? (act.port || 22) : (sys.default_port || 22);
+    document.getElementById('actFormUser').value = act ? (act.user || '') : (sys.default_user || '');
+    document.getElementById('actFormPass').value = act ? (act.pass || '') : (sys.default_pass || '');
+    document.getElementById('actFormPass').type = 'password';
+    document.getElementById('actFormCmd').value = act ? (act.command || '') : '';
+    document.getElementById('actFormNeedsFilter').checked = act ? Boolean(act.needs_filter) : false;
+    document.getElementById('actFormFilterPh').value = act ? (act.filter_placeholder || '') : '';
+    document.getElementById('actFormIsStream').checked = act ? Boolean(act.is_stream) : false;
+    toggleFilterPlaceholderField();
+    document.getElementById('actionModal').classList.add('open');
+  }
+
+  function closeActionModal() {
+    document.getElementById('actionModal').classList.remove('open');
+  }
+
+  async function saveActionForm() {
+    const sys = getSelectedSystem();
+    if (!sys) return;
+    const payload = {
+      id: document.getElementById('actFormId').value.trim(),
+      name: document.getElementById('actFormName').value.trim(),
+      desc: document.getElementById('actFormDesc').value.trim(),
+      host: document.getElementById('actFormHost').value.trim(),
+      port: parseInt(document.getElementById('actFormPort').value || '22', 10),
+      user: document.getElementById('actFormUser').value.trim(),
+      pass: document.getElementById('actFormPass').value,
+      command: document.getElementById('actFormCmd').value.trim(),
+      needs_filter: document.getElementById('actFormNeedsFilter').checked,
+      filter_placeholder: document.getElementById('actFormFilterPh').value.trim(),
+      is_stream: document.getElementById('actFormIsStream').checked,
+    };
+    if (!payload.name || !payload.command) {
+      showToast('Sorgu adı ve çalıştırılacak komut boş olamaz.', 'error');
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/ssh/systems/${sys.id}/actions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Sorgu kaydedilemedi', 'error');
+        return;
+      }
+      SYSTEMS = json.data.systems;
+      selectedActionId = json.data.action_id;
+      closeActionModal();
+      renderSystems();
+      renderSelectedSystem();
+      showToast('Sorgu kaydedildi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  async function deleteAction(actId) {
+    const sys = getSelectedSystem();
+    if (!sys) return;
+    const act = (sys.actions || []).find(a => a.id === actId);
+    if (!act) return;
+    if (!confirm(`"${act.name}" sorgusunu silmek istiyor musunuz?`)) return;
+    try {
+      const resp = await fetch(`/api/ssh/systems/${sys.id}/actions/${actId}`, { method: 'DELETE' });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Sorgu silinemedi', 'error');
+        return;
+      }
+      SYSTEMS = json.data.systems;
+      if (selectedActionId === actId) {
+        const updatedSys = getSelectedSystem();
+        selectedActionId = (updatedSys && updatedSys.actions.length) ? updatedSys.actions[0].id : null;
+      }
+      renderSelectedSystem();
+      showToast('Sorgu silindi.', 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  // Sayfa ilk yüklemesi (tarayıcı autofill artıklarını temizle)
+  const _initSearch = document.getElementById('termSearchInput');
+  if (_initSearch) _initSearch.value = '';
+  window.addEventListener('pageshow', () => {
+    const el = document.getElementById('termSearchInput');
+    if (el && el.hasAttribute('readonly')) el.value = '';
+  });
+
+  if (selectedSystemId) {
+    selectSystem(selectedSystemId);
+  } else {
+    renderSystems();
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,1112 @@
+{% extends "base.html" %}
+{% block title %}Test Asistanı (AI){% endblock %}
+{% block page_title %}Test Asistanı (Yerel AI){% endblock %}
+
+{% block content %}
+<style>
+  .assistant-layout {
+    display: grid;
+    grid-template-columns: 290px 1fr;
+    gap: 1.1rem;
+    height: calc(100vh - 125px);
+    min-height: 600px;
+  }
+  @media (max-width: 960px) {
+    .assistant-layout {
+      grid-template-columns: 1fr;
+      height: auto;
+    }
+  }
+  .doc-sidebar {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .doc-list {
+    flex: 1;
+    overflow-y: auto;
+    padding-right: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .doc-item {
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: rgba(255,255,255,0.025);
+    border: 1px solid rgba(255,255,255,0.06);
+    cursor: pointer;
+    transition: all 0.18s ease;
+    text-align: left;
+    color: var(--text-primary);
+  }
+  .doc-item:hover, .doc-item.active {
+    background: rgba(0, 212, 255, 0.10);
+    border-color: rgba(0, 212, 255, 0.35);
+    transform: translateX(2px);
+  }
+  .doc-item-title {
+    font-size: 0.81rem;
+    font-weight: 600;
+    color: #e2e8f0;
+    line-height: 1.3;
+    margin-bottom: 3px;
+  }
+  .doc-item-meta {
+    font-size: 0.71rem;
+    color: var(--text-muted);
+    display: flex;
+    gap: 10px;
+  }
+  .chat-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    background: rgba(8, 11, 22, 0.45);
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .msg-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .msg-row.user {
+    flex-direction: row-reverse;
+  }
+  .msg-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 0.95rem;
+  }
+  .msg-row.bot .msg-avatar {
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.22), rgba(99, 102, 241, 0.22));
+    border: 1px solid rgba(0, 212, 255, 0.4);
+    color: #38bdf8;
+  }
+  .msg-row.user .msg-avatar {
+    background: rgba(99, 102, 241, 0.25);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+    color: #a5b4fc;
+  }
+  .msg-bubble {
+    max-width: 86%;
+    padding: 14px 18px;
+    border-radius: 14px;
+    line-height: 1.62;
+    font-size: 0.89rem;
+  }
+  .msg-row.bot .msg-bubble {
+    background: rgba(18, 25, 46, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #e2e8f0;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2);
+  }
+  .msg-row.user .msg-bubble {
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.38), rgba(79, 70, 229, 0.38));
+    border: 1px solid rgba(99, 102, 241, 0.45);
+    color: #fff;
+    font-weight: 500;
+  }
+
+  /* Asistan Markdown İçerik Stilleri */
+  .ai-prose h3 {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: #38bdf8;
+    margin: 14px 0 7px 0;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  }
+  .ai-prose h3:first-child {
+    margin-top: 4px;
+  }
+  .ai-prose p {
+    margin: 0 0 9px 0;
+  }
+  .ai-prose ul, .ai-prose ol {
+    margin: 6px 0 11px 0;
+    padding-left: 1.35rem;
+  }
+  .ai-prose li {
+    margin-bottom: 5px;
+  }
+  .ai-prose strong {
+    color: #f8fafc;
+    font-weight: 600;
+  }
+  .ai-prose code.inline-code {
+    background: rgba(0, 212, 255, 0.12);
+    border: 1px solid rgba(0, 212, 255, 0.25);
+    color: #7dd3fc;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-family: 'Consolas', 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+  }
+  .ai-code-wrap {
+    margin: 9px 0 12px 0;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #090d1a;
+    border: 1px solid rgba(56, 189, 248, 0.24);
+  }
+  .ai-code-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 12px;
+    background: rgba(30, 41, 59, 0.75);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    font-size: 0.72rem;
+    color: #94a3b8;
+    font-family: 'Consolas', monospace;
+  }
+  .ai-copy-btn {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #38bdf8;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .ai-copy-btn:hover {
+    background: rgba(56, 189, 248, 0.28);
+    color: #fff;
+  }
+  .ai-code-block {
+    margin: 0;
+    padding: 10px 13px;
+    overflow-x: auto;
+    font-family: 'Consolas', 'JetBrains Mono', monospace;
+    font-size: 0.81rem;
+    color: #a5f3fc;
+    line-height: 1.5;
+    white-space: pre;
+  }
+  .ai-source-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.73rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.32);
+    color: #34d399;
+    margin-bottom: 10px;
+  }
+  .kb-img-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .kb-img-card {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 9px;
+    padding: 7px;
+    text-align: center;
+  }
+  .kb-img-card img {
+    max-width: 100%;
+    max-height: 240px;
+    border-radius: 6px;
+    cursor: zoom-in;
+    object-fit: contain;
+  }
+  .followup-bar {
+    margin-top: 13px;
+    padding-top: 10px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.1);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .followup-label {
+    font-size: 0.73rem;
+    color: #94a3b8;
+    margin-right: 4px;
+  }
+  .sample-chip {
+    padding: 5px 11px;
+    font-size: 0.76rem;
+    font-weight: 500;
+    border-radius: 999px;
+    background: rgba(0, 212, 255, 0.09);
+    border: 1px solid rgba(0, 212, 255, 0.28);
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .sample-chip:hover {
+    background: rgba(0, 212, 255, 0.2);
+    border-color: #00d4ff;
+    color: #fff;
+    transform: translateY(-1px);
+  }
+  .kb-table-wrap {
+    overflow-x: auto;
+    margin: 10px 0;
+  }
+  .kb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.79rem;
+  }
+  .kb-table th, .kb-table td {
+    border: 1px solid rgba(255,255,255,0.12);
+    padding: 6px 9px;
+    text-align: left;
+  }
+  .kb-table th {
+    background: rgba(0, 212, 255, 0.12);
+    color: #38bdf8;
+    font-weight: 600;
+  }
+
+  /* Görsel Büyütme Modalı */
+  .img-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.88);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+  }
+  .img-modal.open {
+    display: flex;
+  }
+  .img-modal img {
+    max-width: 94vw;
+    max-height: 90vh;
+    border-radius: 10px;
+    box-shadow: 0 0 35px rgba(0,0,0,0.8);
+  }
+
+  /* Gemini Tarzı Düşünme (Thinking) ve Akış (Streaming) Animasyonları */
+  .ai-thinking {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 2px;
+    color: #94a3b8;
+    font-size: 0.85rem;
+  }
+  .ai-sparkle-spin {
+    color: #38bdf8;
+    font-size: 1rem;
+    animation: geminiPulse 1.4s infinite ease-in-out;
+  }
+  .ai-dots {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .ai-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #38bdf8;
+    animation: geminiBounce 1.2s infinite ease-in-out;
+  }
+  .ai-dots span:nth-child(2) { animation-delay: 0.2s; background: #818cf8; }
+  .ai-dots span:nth-child(3) { animation-delay: 0.4s; background: #c084fc; }
+
+  @keyframes geminiPulse {
+    0%, 100% { transform: scale(0.92) rotate(0deg); opacity: 0.7; }
+    50% { transform: scale(1.18) rotate(15deg); opacity: 1; filter: drop-shadow(0 0 6px #38bdf8); }
+  }
+  @keyframes geminiBounce {
+    0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+    40% { transform: translateY(-5px); opacity: 1; }
+  }
+
+  .ai-stream-cursor {
+    display: inline-block;
+    width: 7px;
+    height: 15px;
+    background: linear-gradient(180deg, #38bdf8, #818cf8);
+    margin-left: 3px;
+    vertical-align: text-bottom;
+    border-radius: 2px;
+    animation: cursorBlink 0.75s infinite;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+  }
+  @keyframes cursorBlink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.15; }
+  }
+
+  .ai-fade-in {
+    animation: geminiFadeUp 0.35s ease forwards;
+  }
+  @keyframes geminiFadeUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .skip-stream-btn {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #94a3b8;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 0.7rem;
+    cursor: pointer;
+    margin-left: 8px;
+    transition: all 0.15s ease;
+  }
+  .skip-stream-btn:hover {
+    background: rgba(56, 189, 248, 0.15);
+    border-color: rgba(56, 189, 248, 0.4);
+    color: #e2e8f0;
+  }
+</style>
+
+<div class="assistant-layout">
+  <!-- Sol: Öğrenilmiş Doküman Kütüphanesi -->
+  <div class="card doc-sidebar">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <div class="card-title" style="margin:0; font-size:0.93rem;">
+        <i class="fa-solid fa-brain" style="color:#00d4ff;"></i> Öğrenilmiş Hafıza
+      </div>
+      <span class="badge badge-info" style="font-size:0.71rem;">{{ kb_info.doc_count }} Doküman</span>
+    </div>
+
+    <div style="font-size:0.73rem; color:var(--text-muted); margin-bottom:9px; line-height:1.4;">
+      <i class="fa-solid fa-shield-halved" style="color:#10b981;"></i>
+      <strong>%100 Yerel & Offline:</strong> Orijinal Word dosyalarına ihtiyaç duymaz, dış ağa çıkmaz.
+      ({{ kb_info.total_images }} görsel OCR ile tarandı)
+    </div>
+
+    <input type="text" id="docFilterInput" class="form-control" placeholder="Dokümanlarda filtrele..."
+           style="margin-bottom:8px; padding:6px 10px; font-size:0.79rem;" oninput="filterDocList()">
+
+    <div class="doc-list" id="docListContainer">
+      {% for doc in kb_info.documents %}
+      <button type="button" class="doc-item" data-title="{{ doc.title | lower }}"
+              onclick="selectDocFromSidebar('{{ doc.id }}', '{{ doc.title | replace("'", "\\'") }}')">
+        <div class="doc-item-title">{{ doc.title }}</div>
+        <div class="doc-item-meta">
+          <span><i class="fa-solid fa-layer-group"></i> {{ doc.section_count }} bölüm</span>
+          {% if doc.image_count > 0 %}
+          <span><i class="fa-regular fa-image"></i> {{ doc.image_count }} görsel</span>
+          {% endif %}
+        </div>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Sağ: Gemini Tarzı Soru-Cevap Asistan Paneli -->
+  <div class="card chat-panel">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid rgba(255,255,255,0.07);">
+      <div>
+        <div class="card-title" style="margin:0; font-size:1.02rem;">
+          <i class="fa-solid fa-wand-magic-sparkles" style="color:#00d4ff;"></i> Yerel Test Dokümanı Asistanı
+        </div>
+        <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+          34 doküman + öğrenilen veri bankasıyla nokta atışı cevap verir; yazdığınız MSISDN/IMSI'yi komutlara otomatik yerleştirir.
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button class="btn btn-primary btn-sm" type="button" onclick="openTeachModal('', '')" title="Veri bankasına kalıcı yeni bir test adımı, komut veya bilgi ekle">
+          <i class="fa-solid fa-graduation-cap"></i> Veri Bankasına Öğret
+        </button>
+        <button class="btn btn-secondary btn-sm" type="button" onclick="clearChat()">
+          <i class="fa-solid fa-trash-can"></i> Sohbeti Temizle
+        </button>
+      </div>
+    </div>
+
+    <!-- Hızlı Örnek Sorular -->
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+      <button type="button" class="sample-chip" onclick="quickAsk('ES de nasıl log çekilir?')">ES'de nasıl log çekilir?</button>
+      <button type="button" class="sample-chip" onclick="quickAsk('ES 6104 hatası nedir?')">ES 6104 kodu nedir?</button>
+      <button type="button" class="sample-chip" onclick="quickAsk('5012634456 için ACR DB sorgusu nedir?')">5012634456 için ACR DB sorgusu</button>
+      <button type="button" class="sample-chip" onclick="quickAsk('CMAS RabbitMQ kuyruk temizleme nasıl yapılır?')">CMAS kuyruk temizleme</button>
+      <button type="button" class="sample-chip" onclick="quickAsk('5012634456 için MAP-GW curl sorgusu')">5012634456 MAP-GW curl</button>
+      <button type="button" class="sample-chip" onclick="quickAsk('Wireshark PCAP trace filtreleri nelerdir?')">Wireshark trace filtreleri</button>
+    </div>
+
+    <!-- Mesaj Geçmişi -->
+    <div class="chat-messages" id="chatMessages">
+      <div class="msg-row bot">
+        <div class="msg-avatar"><i class="fa-solid fa-robot"></i></div>
+        <div class="msg-bubble">
+          <div class="ai-prose">
+            <p>Merhaba! Ben <strong>{{ kb_info.doc_count }} adet şirket içi test dokümanını</strong> ve içlerindeki <strong>{{ kb_info.total_images }} ekran görüntüsünü</strong> öğrenmiş olan yerel test asistanınızım.</p>
+            <p>Bana tüm dokümanı okumak zorunda kalmadan doğrudan merak ettiğiniz işlemi sorabilirsiniz. Örneğin:</p>
+            <ul>
+              <li><em>"ES de nasıl log çekilir?"</em></li>
+              <li><em>"OIM'de şifre (OTP) nasıl alınır ve paket nasıl deploy edilir?"</em></li>
+              <li><em>"MOIM'de cihaz sallayarak client log ve backend log nasıl alınır?"</em></li>
+              <li><em>"ACR, SCT veya PCFS log dizinleri ve DB bilgileri nelerdir?"</em></li>
+              <li><em>"BTK JRT kriz anonsu nasıl aktif edilir?"</em></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Soru Giriş Alanı -->
+    <form id="askForm" onsubmit="handleAskSubmit(event)" style="display:flex; gap:10px; margin-top:10px;">
+      <input type="text" id="questionInput" class="form-control"
+             placeholder="Örn: ES de nasıl log çekilir? / OIM de paket nasıl kurulur? / ACR DB bilgileri..."
+             autocomplete="off" style="flex:1; font-size:0.9rem; padding:11px 14px;">
+      <button type="submit" class="btn btn-primary" id="askBtn" style="padding:0 22px;">
+        <i class="fa-solid fa-paper-plane"></i> Sor
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- Görsel Büyütme Modalı -->
+<div class="img-modal" id="imgModal" onclick="closeImgModal()">
+  <img id="imgModalTarget" src="" alt="Büyütülmüş Ekran Görüntüsü">
+</div>
+
+<!-- Veri Bankasına Yeni Bilgi Öğretme Modalı -->
+<div class="img-modal" id="teachModal" style="background: rgba(5, 8, 18, 0.85);">
+  <div class="card" style="width: 100%; max-width: 580px; padding: 20px; border: 1px solid rgba(0, 212, 255, 0.35); box-shadow: 0 12px 40px rgba(0,0,0,0.65);" onclick="event.stopPropagation()">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div class="card-title" style="margin:0; font-size:1rem;">
+        <i class="fa-solid fa-graduation-cap" style="color:#00d4ff;"></i> Veri Bankasına Yeni Bilgi Öğret
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeTeachModal()">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:12px; line-height:1.45;">
+      Buradan eklediğiniz bilgiler yerel veri bankasına (<code>data/docs_kb/learned_kb.json</code>) kalıcı olarak kaydedilir. Güncelleme paylaştığınızda tüm ekip arkadaşlarınıza da aktarılır.
+    </p>
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <div>
+        <label style="font-size:0.78rem; font-weight:600; display:block; margin-bottom:4px;">Konu Başlığı / Soru</label>
+        <input type="text" id="teachTitle" class="form-control" placeholder="Örn: ES'de 6104 Hatası Çözümü veya Yeni Test Sunucusu Bilgisi">
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+        <div>
+          <label style="font-size:0.78rem; font-weight:600; display:block; margin-bottom:4px;">İlgili Sistem</label>
+          <input type="text" id="teachSystem" class="form-control" placeholder="Örn: es, oim, cmas, smsc, genel">
+        </div>
+        <div>
+          <label style="font-size:0.78rem; font-weight:600; display:block; margin-bottom:4px;">Anahtar Kelimeler (Virgülle)</label>
+          <input type="text" id="teachKeywords" class="form-control" placeholder="Örn: 6104, kurumsal, hata, çözüm">
+        </div>
+      </div>
+      <div>
+        <label style="font-size:0.78rem; font-weight:600; display:block; margin-bottom:4px;">Açıklama / Adımlar / Komutlar (Markdown destekler)</label>
+        <textarea id="teachAnswer" class="form-control" rows="6" placeholder="Adımları, sunucu bilgilerini veya ```bash ... ``` içinde komutları yazabilirsiniz..."></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+        <button type="button" class="btn btn-secondary" onclick="closeTeachModal()">İptal</button>
+        <button type="button" class="btn btn-primary" id="teachSubmitBtn" onclick="submitTeachForm()">
+          <i class="fa-solid fa-floppy-disk"></i> Veri Bankasına Kaydet
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let chatContext = { last_system: null, last_doc_id: null };
+
+function filterDocList() {
+  const q = (document.getElementById('docFilterInput').value || '').toLowerCase().trim();
+  document.querySelectorAll('#docListContainer .doc-item').forEach(btn => {
+    const title = btn.getAttribute('data-title') || '';
+    btn.style.display = (!q || title.includes(q)) ? '' : 'none';
+  });
+}
+
+function quickAsk(text) {
+  const inp = document.getElementById('questionInput');
+  inp.value = text;
+  sendQuestion(text, null);
+}
+
+function selectDocFromSidebar(docId, docTitle) {
+  sendQuestion(`${docTitle} hakkında hangi konular var?`, docId);
+}
+
+function handleAskSubmit(e) {
+  e.preventDefault();
+  const inp = document.getElementById('questionInput');
+  const q = (inp.value || '').trim();
+  if (!q) return;
+  inp.value = '';
+  sendQuestion(q, null);
+}
+
+function clearChat() {
+  if (activeStreamCancel) {
+    activeStreamCancel();
+    activeStreamCancel = null;
+  }
+  chatContext = { last_system: null, last_doc_id: null };
+  const box = document.getElementById('chatMessages');
+  box.innerHTML = `
+    <div class="msg-row bot">
+      <div class="msg-avatar"><i class="fa-solid fa-robot"></i></div>
+      <div class="msg-bubble">
+        <div class="ai-prose">
+          <p>Sohbet geçmişi temizlendi. Dokümanlarla ilgili yeni sorunuzu yazabilirsiniz.</p>
+        </div>
+      </div>
+    </div>`;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatInlineMarkdown(text) {
+  let out = escapeHtml(text);
+  // Bold: **text**
+  out = out.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  // Italic: *text*
+  out = out.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  // Inline code: `code`
+  out = out.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+  return out;
+}
+
+function copyCodeBlock(btn) {
+  const pre = btn.closest('.ai-code-wrap').querySelector('pre');
+  if (!pre) return;
+  navigator.clipboard.writeText(pre.innerText).then(() => {
+    const old = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-check"></i> Kopyalandı';
+    setTimeout(() => { btn.innerHTML = old; }, 1600);
+  });
+}
+
+function renderMarkdownToHtml(md) {
+  if (!md) return '';
+  const lines = String(md).split('\n');
+  let html = '';
+  let inCode = false;
+  let codeLang = '';
+  let codeLines = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) { html += '</ul>'; inUl = false; }
+    if (inOl) { html += '</ol>'; inOl = false; }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (trimmed.startsWith('```')) {
+      closeLists();
+      if (!inCode) {
+        inCode = true;
+        codeLang = trimmed.slice(3).trim() || 'komut';
+        codeLines = [];
+      } else {
+        inCode = false;
+        const codeContent = escapeHtml(codeLines.join('\n'));
+        html += `
+          <div class="ai-code-wrap">
+            <div class="ai-code-header">
+              <span><i class="fa-solid fa-terminal"></i> ${escapeHtml(codeLang.toUpperCase())}</span>
+              <button type="button" class="ai-copy-btn" onclick="copyCodeBlock(this)">
+                <i class="fa-regular fa-copy"></i> Kopyala
+              </button>
+            </div>
+            <pre class="ai-code-block">${codeContent}</pre>
+          </div>`;
+      }
+      continue;
+    }
+
+    if (inCode) {
+      codeLines.push(rawLine);
+      continue;
+    }
+
+    if (!trimmed) {
+      closeLists();
+      continue;
+    }
+
+    if (trimmed === '---') {
+      closeLists();
+      html += '<hr style="border:none; border-top:1px solid rgba(255,255,255,0.1); margin:12px 0;">';
+      continue;
+    }
+
+    if (trimmed.startsWith('### ')) {
+      closeLists();
+      html += `<h3>${formatInlineMarkdown(trimmed.slice(4))}</h3>`;
+      continue;
+    }
+
+    if (trimmed.startsWith('## ')) {
+      closeLists();
+      html += `<h3>${formatInlineMarkdown(trimmed.slice(3))}</h3>`;
+      continue;
+    }
+
+    if (trimmed.startsWith('> ')) {
+      closeLists();
+      html += `<div style="border-left:3px solid #38bdf8; background:rgba(56,189,248,0.08); padding:8px 12px; border-radius:0 8px 8px 0; margin:8px 0; font-size:0.84rem;">${formatInlineMarkdown(trimmed.slice(2))}</div>`;
+      continue;
+    }
+
+    const olMatch = trimmed.match(/^(\d+)\.\s+(.+)$/);
+    if (olMatch) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      if (!inOl) { html += '<ol>'; inOl = true; }
+      html += `<li>${formatInlineMarkdown(olMatch[2])}</li>`;
+      continue;
+    }
+
+    if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+      if (inOl) { html += '</ol>'; inOl = false; }
+      if (!inUl) { html += '<ul>'; inUl = true; }
+      html += `<li>${formatInlineMarkdown(trimmed.slice(2))}</li>`;
+      continue;
+    }
+
+    closeLists();
+    html += `<p>${formatInlineMarkdown(trimmed)}</p>`;
+  }
+
+  closeLists();
+  return `<div class="ai-prose">${html}</div>`;
+}
+
+function appendUserMessage(text) {
+  const box = document.getElementById('chatMessages');
+  const row = document.createElement('div');
+  row.className = 'msg-row user';
+  row.innerHTML = `
+    <div class="msg-avatar"><i class="fa-solid fa-user"></i></div>
+    <div class="msg-bubble">${escapeHtml(text)}</div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+let activeStreamCancel = null;
+
+function createThinkingBubble() {
+  const box = document.getElementById('chatMessages');
+  const row = document.createElement('div');
+  row.className = 'msg-row bot';
+  row.innerHTML = `
+    <div class="msg-avatar"><i class="fa-solid fa-robot"></i></div>
+    <div class="msg-bubble">
+      <div class="ai-thinking">
+        <i class="fa-solid fa-wand-magic-sparkles ai-sparkle-spin"></i>
+        <span>Dokümanlar inceleniyor</span>
+        <div class="ai-dots"><span></span><span></span><span></span></div>
+      </div>
+    </div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+  return row;
+}
+
+function buildExtrasHtml(res) {
+  let extrasHtml = '';
+
+  // Varsa tablolar
+  if (res.tables && res.tables.length > 0) {
+    res.tables.forEach(tbl => {
+      if (!tbl || !tbl.length) return;
+      extrasHtml += '<div class="kb-table-wrap ai-fade-in"><table class="kb-table"><thead><tr>';
+      tbl[0].forEach(h => { extrasHtml += `<th>${escapeHtml(h)}</th>`; });
+      extrasHtml += '</tr></thead><tbody>';
+      tbl.slice(1).forEach(r => {
+        extrasHtml += '<tr>';
+        r.forEach(c => { extrasHtml += `<td>${escapeHtml(c)}</td>`; });
+        extrasHtml += '</tr>';
+      });
+      extrasHtml += '</tbody></table></div>';
+    });
+  }
+
+  // İlgili ekran görüntüleri
+  if (res.images && res.images.length > 0) {
+    extrasHtml += '<div class="kb-img-grid ai-fade-in">';
+    res.images.forEach(imgUrl => {
+      const url = typeof imgUrl === 'string' ? imgUrl : (imgUrl.url || '');
+      if (!url) return;
+      extrasHtml += `
+        <div class="kb-img-card">
+          <img src="${escapeHtml(url)}" alt="Doküman Görseli" onclick="openImgModal('${escapeHtml(url)}')" loading="lazy">
+          <div style="font-size:0.71rem; color:var(--text-muted); margin-top:4px;">Büyütmek için görsele tıklayın</div>
+        </div>`;
+    });
+    extrasHtml += '</div>';
+  }
+
+  // Gizlilik Filtreli İnternetten Öğrenme & Manuel Öğretme Aksiyonları
+  if (res.can_web_learn && res.original_question) {
+    const safeOrigQ = escapeHtml(res.original_question).replace(/'/g, "\\'");
+    const safeSanitized = escapeHtml(res.sanitized_preview || '');
+    extrasHtml += `
+      <div class="ai-fade-in" style="margin-top:12px; padding:10px 12px; border-radius:10px; background:rgba(56,189,248,0.07); border:1px solid rgba(56,189,248,0.25);">
+        <div style="font-size:0.76rem; color:#94a3b8; margin-bottom:8px;">
+          <i class="fa-solid fa-user-shield" style="color:#10b981;"></i>
+          <strong>Gizlilik Korumalı Tamamlama:</strong> Şirket verileri çıkarıldıktan sonra dışarıya sadece <code>${safeSanitized}</code> terimi gönderilir:
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="learnFromWebSanitized('${safeOrigQ}')">
+            <i class="fa-solid fa-globe"></i> Gizlilik Filtresiyle İnternetten Öğren & Hafızaya Kaydet
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="openTeachModal('${safeOrigQ}', '')">
+            <i class="fa-solid fa-graduation-cap"></i> Bu Bilgiyi Kendin Öğret
+          </button>
+        </div>
+      </div>`;
+  } else if (res.can_web_enrich && res.sanitized_preview) {
+    const safePreview = escapeHtml(res.sanitized_preview).replace(/'/g, "\\'");
+    const safeTitle = escapeHtml(res.title || '').replace(/'/g, "\\'");
+    extrasHtml += `
+      <div class="ai-fade-in" style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button type="button" class="skip-stream-btn" style="margin-left:0;" onclick="learnFromWebSanitized('${safePreview}')" title="Şirket verilerini maskeleyerek genel teknik kavramı internetten araştır ve veri bankasına ekle">
+          <i class="fa-solid fa-globe"></i> Eksik Genel Kavramı İnternetten Tamamla (${escapeHtml(res.sanitized_preview)})
+        </button>
+        <button type="button" class="skip-stream-btn" style="margin-left:0;" onclick="openTeachModal('${safeTitle} - Ek Bilgi', '')">
+          <i class="fa-solid fa-plus"></i> Bu Konuya Ek Bilgi Öğret
+        </button>
+      </div>`;
+  }
+
+  // Takip soruları (Follow-up)
+  if (res.follow_ups && res.follow_ups.length > 0) {
+    extrasHtml += '<div class="followup-bar ai-fade-in"><span class="followup-label"><i class="fa-regular fa-lightbulb"></i> İlgili Sorular:</span>';
+    res.follow_ups.forEach(fq => {
+      const safeFq = escapeHtml(fq).replace(/'/g, "\\'");
+      extrasHtml += `<button type="button" class="sample-chip" onclick="quickAsk('${safeFq}')">${escapeHtml(fq)}</button>`;
+    });
+    extrasHtml += '</div>';
+  }
+
+  return extrasHtml;
+}
+
+function streamBotResponse(row, res) {
+  if (activeStreamCancel) {
+    activeStreamCancel();
+    activeStreamCancel = null;
+  }
+
+  const box = document.getElementById('chatMessages');
+  const bubble = row.querySelector('.msg-bubble');
+
+  let headerHtml = '';
+  if (res.sources && res.sources.length > 0) {
+    const src = res.sources[0];
+    headerHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div class="ai-source-badge" style="margin-bottom:0;">
+          <i class="fa-solid fa-book-open-reader"></i>
+          <span>Kaynak: <strong>${escapeHtml(src.title)}</strong></span>
+        </div>
+        <button type="button" class="skip-stream-btn" id="skipStreamBtn">
+          <i class="fa-solid fa-forward-fast"></i> Hemen Göster
+        </button>
+      </div>`;
+  } else {
+    headerHtml = `
+      <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+        <button type="button" class="skip-stream-btn" id="skipStreamBtn">
+          <i class="fa-solid fa-forward-fast"></i> Hemen Göster
+        </button>
+      </div>`;
+  }
+
+  const proseHtml = renderMarkdownToHtml(res.answer_markdown || res.answer || '');
+  const extrasHtml = buildExtrasHtml(res);
+
+  bubble.innerHTML = `
+    ${headerHtml}
+    <div class="stream-prose-Target">${proseHtml}</div>
+    <div class="stream-extras-Target" style="display:none;">${extrasHtml}</div>
+  `;
+
+  const proseContainer = bubble.querySelector('.stream-prose-Target');
+  const extrasContainer = bubble.querySelector('.stream-extras-Target');
+  const skipBtn = bubble.querySelector('#skipStreamBtn');
+
+  // DOM içindeki metin düğümlerini (TextNode) topla ve başlangıçta gizle
+  const textEntries = [];
+  const blockElements = new Set();
+
+  function collectNodes(node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      // Kopyala butonunun içindeki metni akışa dahil etme
+      if (node.classList.contains('ai-code-header')) {
+        return;
+      }
+      const tag = node.tagName.toLowerCase();
+      if (['p', 'li', 'h3', 'hr', 'div'].includes(tag) && node !== proseContainer && !node.classList.contains('ai-prose')) {
+        node.style.display = 'none';
+        blockElements.add(node);
+      }
+      Array.from(node.childNodes).forEach(collectNodes);
+    } else if (node.nodeType === Node.TEXT_NODE) {
+      const fullText = node.nodeValue || '';
+      if (fullText.trim().length > 0) {
+        // Kelime / parça bazlı böl (boşlukları koruyarak)
+        const chunks = fullText.match(/\S+\s*|\s+/g) || [fullText];
+        textEntries.push({
+          node: node,
+          fullText: fullText,
+          chunks: chunks,
+          ancestors: getHiddenAncestors(node, proseContainer)
+        });
+        node.nodeValue = '';
+      }
+    }
+  }
+
+  function getHiddenAncestors(textNode, root) {
+    const list = [];
+    let curr = textNode.parentElement;
+    while (curr && curr !== root) {
+      if (blockElements.has(curr)) {
+        list.unshift(curr);
+      }
+      curr = curr.parentElement;
+    }
+    return list;
+  }
+
+  collectNodes(proseContainer);
+
+  // Yanıp sönen Gemini imleci
+  const cursor = document.createElement('span');
+  cursor.className = 'ai-stream-cursor';
+
+  let entryIdx = 0;
+  let chunkIdx = 0;
+  let timerId = null;
+  let finished = false;
+
+  function finishImmediately() {
+    if (finished) return;
+    finished = true;
+    if (timerId) clearTimeout(timerId);
+    if (cursor.parentNode) cursor.parentNode.removeChild(cursor);
+    blockElements.forEach(el => { el.style.display = ''; });
+    textEntries.forEach(e => { e.node.nodeValue = e.fullText; });
+    if (skipBtn) skipBtn.style.display = 'none';
+    if (extrasContainer && extrasHtml) {
+      extrasContainer.style.display = 'block';
+    }
+    box.scrollTop = box.scrollHeight;
+    activeStreamCancel = null;
+  }
+
+  if (skipBtn) {
+    skipBtn.onclick = finishImmediately;
+  }
+  activeStreamCancel = finishImmediately;
+
+  // Metin uzunluğuna göre her adımda kaç kelime yazılacağını dinamik ayarla (akıcı Gemini hızı)
+  const totalChunks = textEntries.reduce((acc, e) => acc + e.chunks.length, 0);
+  const wordsPerTick = totalChunks > 160 ? 4 : (totalChunks > 80 ? 3 : 2);
+
+  function stepStream() {
+    if (finished) return;
+
+    if (entryIdx >= textEntries.length) {
+      finishImmediately();
+      return;
+    }
+
+    const currentEntry = textEntries[entryIdx];
+
+    // Gizli üst blokları görünür yap
+    currentEntry.ancestors.forEach(el => {
+      if (el.style.display === 'none') {
+        el.style.display = '';
+      }
+    });
+
+    // Birkaç kelime ekle
+    const endChunk = Math.min(chunkIdx + wordsPerTick, currentEntry.chunks.length);
+    for (let i = chunkIdx; i < endChunk; i++) {
+      currentEntry.node.nodeValue += currentEntry.chunks[i];
+    }
+    chunkIdx = endChunk;
+
+    // İmleci aktif düğümün hemen yanına taşı
+    if (currentEntry.node.parentNode) {
+      currentEntry.node.parentNode.insertBefore(cursor, currentEntry.node.nextSibling);
+    }
+
+    // Otomatik aşağı kaydır (kullanıcı en alttaysa)
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 140) {
+      box.scrollTop = box.scrollHeight;
+    }
+
+    if (chunkIdx >= currentEntry.chunks.length) {
+      entryIdx++;
+      chunkIdx = 0;
+      // Başlık veya madde sonlarında çok hafif doğal duraksama
+      timerId = setTimeout(stepStream, 28);
+    } else {
+      timerId = setTimeout(stepStream, 18);
+    }
+  }
+
+  stepStream();
+}
+
+async function sendQuestion(question, docId) {
+  appendUserMessage(question);
+  const btn = document.getElementById('askBtn');
+  btn.disabled = true;
+
+  const thinkingRow = createThinkingBubble();
+  const startTime = Date.now();
+
+  try {
+    const resp = await fetch('/api/assistant/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        question: question,
+        doc_id: docId,
+        context: chatContext
+      })
+    });
+    const payload = await resp.json();
+    const data = payload.data || payload;
+    if (data.context) {
+      chatContext = data.context;
+    }
+
+    // Gemini gibi doğal bir düşünme hissi için en az 380ms düşünme animasyonu göster
+    const elapsed = Date.now() - startTime;
+    const waitMs = Math.max(0, 380 - elapsed);
+    setTimeout(() => {
+      streamBotResponse(thinkingRow, data);
+    }, waitMs);
+  } catch (err) {
+    streamBotResponse(thinkingRow, {
+      answer_markdown: `İstek sırasında bir hata oluştu: \`${err.message}\``
+    });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function openImgModal(url) {
+  const m = document.getElementById('imgModal');
+  document.getElementById('imgModalTarget').src = url;
+  m.classList.add('open');
+}
+
+function closeImgModal() {
+  document.getElementById('imgModal').classList.remove('open');
+}
+
+function openTeachModal(prefillTitle = '', prefillAnswer = '') {
+  document.getElementById('teachTitle').value = prefillTitle || '';
+  document.getElementById('teachSystem').value = chatContext.last_system || 'genel';
+  document.getElementById('teachKeywords').value = '';
+  document.getElementById('teachAnswer').value = prefillAnswer || '';
+  document.getElementById('teachModal').classList.add('open');
+}
+
+function closeTeachModal() {
+  document.getElementById('teachModal').classList.remove('open');
+}
+
+async function submitTeachForm() {
+  const title = (document.getElementById('teachTitle').value || '').trim();
+  const system = (document.getElementById('teachSystem').value || 'genel').trim();
+  const keywords = (document.getElementById('teachKeywords').value || '').trim();
+  const answer = (document.getElementById('teachAnswer').value || '').trim();
+
+  if (!title || !answer) {
+    alert('Lütfen Konu Başlığı ve Açıklama alanlarını doldurun.');
+    return;
+  }
+
+  const btn = document.getElementById('teachSubmitBtn');
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/assistant/teach', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, system, keywords, answer })
+    });
+    const payload = await resp.json();
+    if (payload.success) {
+      closeTeachModal();
+      const thinkingRow = createThinkingBubble();
+      streamBotResponse(thinkingRow, {
+        title: title,
+        answer_markdown: `> ✅ **Veri Bankasına Kaydedildi:** Aşağıdaki bilgi \`data/docs_kb/learned_kb.json\` hafızasına kalıcı olarak eklendi:\n\n### ${title}\n\n${answer}`,
+        sources: [{ title: 'Veri Bankası (Yeni Öğretilen Bilgi)' }]
+      });
+    } else {
+      alert(payload.error || 'Kayıt başarısız.');
+    }
+  } catch (err) {
+    alert('Hata: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function learnFromWebSanitized(rawQuery) {
+  const thinkingRow = createThinkingBubble();
+  try {
+    const resp = await fetch('/api/assistant/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        question: rawQuery,
+        context: chatContext,
+        allow_web_fallback: true
+      })
+    });
+    const payload = await resp.json();
+    const data = payload.data || payload;
+    streamBotResponse(thinkingRow, data);
+  } catch (err) {
+    streamBotResponse(thinkingRow, {
+      answer_markdown: `İnternetten öğrenme sırasında hata oluştu: \`${err.message}\``
+    });
+  }
+}
+</script>
+{% endblock %}
