@@ -4,27 +4,181 @@
 {% block page_title %}Data Kontrol{% endblock %}
 
 {% block content %}
-<!-- Top Action Bar -->
-<div class="card action-bar-card">
-    <div class="card-body action-bar">
-        <div class="action-bar-left">
-            <h3><i class="fas fa-database"></i> Data Listesi</h3>
-            <span class="subtitle" id="iccid-count">Henüz veri yüklenmedi</span>
+<style>
+  .dc-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .dc-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .dc-title-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .dc-title-group h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dc-stat-pills {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dc-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-color, #e2e8f0);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+  }
+  .dc-pill:hover { transform: translateY(-1px); border-color: rgba(56, 189, 248, 0.45); }
+  .dc-pill.active { box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.4); border-color: #00d4ff; }
+  .dc-pill-clean    { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+  .dc-pill-dirty    { background: rgba(239, 68, 68, 0.14); color: #f87171; border-color: rgba(239, 68, 68, 0.35); }
+  .dc-pill-cleaning { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border-color: rgba(245, 158, 11, 0.38); }
+
+  .dc-filter-row {
+    display: grid;
+    grid-template-columns: minmax(195px, 1.4fr) minmax(175px, 1.2fr) repeat(4, minmax(125px, 0.85fr)) auto;
+    gap: 8px;
+    align-items: center;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  @media (max-width: 1220px) {
+    .dc-filter-row {
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    }
+  }
+  .dc-filter-row select,
+  .dc-filter-row input,
+  .dc-filter-row .multi-select,
+  .dc-filter-row .multi-select-btn {
+    width: 100%;
+    height: 36px;
+    font-size: 0.82rem;
+  }
+  .dc-filter-row .multi-select-btn {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dc-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .dc-search-wrap .fa-search {
+    position: absolute;
+    left: 10px;
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+  }
+  .dc-search-wrap input {
+    padding-left: 30px;
+    padding-right: 26px;
+  }
+  .dc-bulk-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: all 0.18s ease;
+  }
+  .dc-bulk-bar.has-selection {
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.1), rgba(99, 102, 241, 0.1));
+    border-color: rgba(0, 212, 255, 0.45);
+  }
+  .dc-bulk-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.83rem;
+    color: var(--text-muted);
+  }
+  .dc-bulk-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+</style>
+
+<!-- Top Control Panel -->
+<div class="card" style="margin-bottom: 12px;">
+    <div class="card-body dc-panel" style="margin-bottom: 0; padding: 14px 16px;">
+        <!-- Satır 1: Başlık, Tıklanabilir Durum Özetleri & User Yönetimi -->
+        <div class="dc-header-row">
+            <div class="dc-title-group">
+                <h3><i class="fas fa-database" style="color: var(--primary);"></i> Data Listesi</h3>
+                <div class="dc-stat-pills" id="dc-stat-pills">
+                    <button type="button" class="dc-pill active" id="pill-all" onclick="quickFilterStatus('all')" title="Tüm kayıtları göster">
+                        Toplam: <strong id="stat-total">0</strong>
+                    </button>
+                    <button type="button" class="dc-pill dc-pill-clean" id="pill-clean" onclick="quickFilterStatus('clean')" title="Sadece temiz hatları filtrele">
+                        <i class="fas fa-check-circle"></i> Temiz: <strong id="stat-clean">0</strong>
+                    </button>
+                    <button type="button" class="dc-pill dc-pill-dirty" id="pill-dirty" onclick="quickFilterStatus('dirty')" title="Sadece kirli hatları filtrele">
+                        <i class="fas fa-times-circle"></i> Kirli: <strong id="stat-dirty">0</strong>
+                    </button>
+                    <button type="button" class="dc-pill dc-pill-cleaning" id="pill-cleaning" onclick="quickFilterStatus('cleaning')" title="Temizlemede olan hatları filtrele">
+                        <i class="fas fa-broom"></i> Temizlemede: <strong id="stat-cleaning">0</strong>
+                    </button>
+                </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <div class="loading-spinner" id="loading-spinner" style="display: none;">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span>Yükleniyor...</span>
+                </div>
+                <a href="/testportal-users" class="btn btn-secondary btn-sm" title="TestPortal Kullanıcı Ekle / Çıkar / Data Çek">
+                    <i class="fas fa-users-cog"></i> User Yönetimi
+                </a>
+            </div>
         </div>
-        <div class="action-bar-right">
-            <!-- 0. Arama Çubuğu -->
-            <div style="position: relative; display: flex; align-items: center;">
-                <i class="fas fa-search" style="position: absolute; left: 11px; color: var(--text-muted); font-size: 13px; pointer-events: none;"></i>
-                <input type="text" id="iccid-search-input" oninput="onSearchInput()" placeholder="MSISDN, IMSI, ICCID ara..." style="padding-left: 32px; padding-right: 28px; width: 215px; height: 38px;">
-                <button type="button" id="btn-clear-search" onclick="clearSearchInput()" title="Aramayı Temizle" style="display: none; position: absolute; right: 6px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 4px;">
+
+        <!-- Satır 2: Filtreler -->
+        <div class="dc-filter-row">
+            <!-- Arama -->
+            <div class="dc-search-wrap">
+                <i class="fas fa-search"></i>
+                <input type="search" id="iccid-search-input" name="iccid_search_nofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" oninput="onSearchInput()" placeholder="MSISDN, IMSI, ICCID ara...">
+                <button type="button" id="btn-clear-search" onclick="clearSearchInput()" title="Aramayı Temizle" style="display: none; position: absolute; right: 5px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 4px;">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
 
-            <!-- 1. Çoklu Seçimli Kullanıcı Filtresi -->
+            <!-- Çoklu Kullanıcı Filtresi -->
             <div class="multi-select" id="iccid-user-multiselect">
                 <button type="button" class="multi-select-btn" onclick="toggleIccidMultiSelect(event)">
-                    <span><i class="fas fa-users" style="color:var(--primary);margin-right:6px;"></i><span id="iccid-ms-label">Kullanıcı Seçin...</span></span>
+                    <span style="overflow:hidden; text-overflow:ellipsis;"><i class="fas fa-users" style="color:var(--primary);margin-right:5px;"></i><span id="iccid-ms-label">Kullanıcılar</span></span>
                     <i class="fas fa-chevron-down"></i>
                 </button>
                 <div class="multi-select-menu" onclick="event.stopPropagation()">
@@ -43,49 +197,56 @@
                 </div>
             </div>
 
-            <!-- 2. Sanal / Fiziksel / Tümü Filtresi -->
-            <select id="filter-type" onchange="onFilterChange()" title="Hat Tipi Filtresi" style="width: auto; min-width: 155px;">
-                <option value="all">Hat Tipi: Tümü</option>
+            <!-- Hat Tipi -->
+            <select id="filter-type" onchange="onFilterChange()" title="Hat Tipi Filtresi">
+                <option value="all">Hat: Tümü</option>
                 <option value="Sanal">Sanal Hatlar</option>
                 <option value="Fiziksel">Fiziksel Hatlar</option>
             </select>
 
-            <!-- 2.1 Pos / Pre / Tümü Filtresi -->
-            <select id="filter-pospre" onchange="onFilterChange()" title="Ödeme Tipi (Pos/Pre) Filtresi" style="width: auto; min-width: 140px;">
+            <!-- Pos / Pre -->
+            <select id="filter-pospre" onchange="onFilterChange()" title="Ödeme Tipi (Pos/Pre) Filtresi">
                 <option value="all">Pos/Pre: Tümü</option>
                 <option value="Pos">Faturalı (Pos)</option>
                 <option value="Pre">Faturasız (Pre)</option>
             </select>
 
-            <!-- 3. Temiz / Kirli / Temizlemede / Tümü Filtresi -->
-            <select id="filter-status" onchange="onFilterChange()" title="Durum Filtresi" style="width: auto; min-width: 155px;">
+            <!-- Durum -->
+            <select id="filter-status" onchange="onFilterChange()" title="Durum Filtresi">
                 <option value="all">Durum: Tümü</option>
-                <option value="clean">Sadece Temiz</option>
-                <option value="dirty">Sadece Kirli</option>
+                <option value="clean">Temiz</option>
+                <option value="dirty">Kirli</option>
                 <option value="cleaning">Temizlemede</option>
                 <option value="pending">Kontrol Edilmemiş</option>
             </select>
 
-            <!-- 4. MSISDN Sıralama (Küçükten Büyüğe / Büyükten Küçüğe) -->
-            <select id="sort-msisdn" onchange="onSortChange()" title="MSISDN Sıralama" style="width: auto; min-width: 195px;">
-                <option value="asc">MSISDN: Küçükten Büyüğe ↑</option>
-                <option value="desc">MSISDN: Büyükten Küçüğe ↓</option>
+            <!-- Sıralama -->
+            <select id="sort-msisdn" onchange="onSortChange()" title="MSISDN Sıralama">
+                <option value="asc">MSISDN ↑ Artan</option>
+                <option value="desc">MSISDN ↓ Azalan</option>
             </select>
 
-            <button class="btn btn-secondary" id="btn-check-selected" onclick="checkSelectedICCIDs()" disabled title="Tablodan seçtiğiniz hatları 5'li paralel olarak kontrol eder">
-                <i class="fas fa-bolt"></i> <span id="btn-check-selected-label">Seçilenleri Kontrol Et (0)</span>
+            <!-- Filtreleri Sıfırla -->
+            <button type="button" class="btn btn-secondary btn-sm" onclick="resetAllFilters()" title="Tüm filtreleri ve aramayı sıfırla" style="height: 36px; padding: 0 11px;">
+                <i class="fas fa-rotate-left"></i>
             </button>
+        </div>
 
-            <button class="btn btn-warning" id="btn-clean-selected" onclick="cleanSelectedICCIDs()" disabled style="background: #f59e0b; color: #fff; border: none;" title="Tablodan seçtiğiniz hatları TestPortal'da temizliğe gönderir">
-                <i class="fas fa-broom"></i> <span id="btn-clean-selected-label">Temizliğe Gönder (0)</span>
-            </button>
-
-            <a href="/testportal-users" class="btn btn-secondary btn-sm" title="Kullanıcı Ekle / Çıkar">
-                <i class="fas fa-users-cog"></i> User Yönetimi
-            </a>
-            <div class="loading-spinner" id="loading-spinner" style="display: none;">
-                <i class="fas fa-spinner fa-spin"></i>
-                <span>Yükleniyor...</span>
+        <!-- Satır 3: Seçim & Toplu Aksiyon Çubuğu -->
+        <div class="dc-bulk-bar" id="dc-bulk-bar">
+            <div class="dc-bulk-left">
+                <span id="iccid-count">Henüz veri yüklenmedi</span>
+                <button type="button" id="btn-clear-selection" onclick="toggleSelectAllRows(false)" style="display:none; background:none; border:none; color:#38bdf8; cursor:pointer; font-size:0.78rem; padding:0; text-decoration:underline;">
+                    Seçimi Kaldır
+                </button>
+            </div>
+            <div class="dc-bulk-right">
+                <button class="btn btn-primary btn-sm" id="btn-check-selected" onclick="checkSelectedICCIDs()" disabled title="Tablodan seçtiğiniz hatları 5'li paralel olarak kontrol eder">
+                    <i class="fas fa-bolt"></i> <span id="btn-check-selected-label">Seçilenleri Kontrol Et (0)</span>
+                </button>
+                <button class="btn btn-warning btn-sm" id="btn-clean-selected" onclick="cleanSelectedICCIDs()" disabled style="background: #f59e0b; color: #fff; border: none;" title="Tablodan seçtiğiniz hatları TestPortal'da temizliğe gönderir">
+                    <i class="fas fa-broom"></i> <span id="btn-clean-selected-label">Temizliğe Gönder (0)</span>
+                </button>
             </div>
         </div>
     </div>
@@ -143,7 +304,8 @@
     let selectedMsisdns = new Set();
     let bulkChecking = false;
     let bulkCleaning = false;
-    const PARALLEL_LIMIT = 5; // Aynı anda 5'li paralel kontrol
+    const PARALLEL_LIMIT = 10; // Tek tarayıcıda 10 ayrı-oturum paralel worker (~0.78 sn/hat)
+    const BATCH_CHUNK_SIZE = 20; // Ekrana 20'şerli paketler halinde canlı güncelleme
     const presetLines = {{ (test_lines or []) | tojson }};
 
     function getSavedUserIds() {
@@ -190,7 +352,32 @@
 
     function onFilterChange() {
         localStorage.setItem('iccid_filter_type', document.getElementById('filter-type').value);
+        localStorage.setItem('iccid_filter_pospre', document.getElementById('filter-pospre')?.value || 'all');
         localStorage.setItem('iccid_filter_status', document.getElementById('filter-status').value);
+        applyUserFilter();
+    }
+
+    function quickFilterStatus(st) {
+        const sel = document.getElementById('filter-status');
+        if (sel) sel.value = st;
+        onFilterChange();
+    }
+
+    function resetAllFilters() {
+        const inp = document.getElementById('iccid-search-input');
+        if (inp) inp.value = '';
+        const clearBtn = document.getElementById('btn-clear-search');
+        if (clearBtn) clearBtn.style.display = 'none';
+        document.getElementById('filter-type').value = 'all';
+        const pp = document.getElementById('filter-pospre');
+        if (pp) pp.value = 'all';
+        document.getElementById('filter-status').value = 'all';
+        document.getElementById('sort-msisdn').value = 'asc';
+        updateSortIcon('asc');
+        localStorage.setItem('iccid_filter_type', 'all');
+        localStorage.setItem('iccid_filter_pospre', 'all');
+        localStorage.setItem('iccid_filter_status', 'all');
+        localStorage.setItem('iccid_sort_msisdn', 'asc');
         applyUserFilter();
     }
 
@@ -246,7 +433,7 @@
         const cleanBtn = document.getElementById('btn-clean-selected');
         const cleanLbl = document.getElementById('btn-clean-selected-label');
 
-        if (checkLbl) checkLbl.textContent = `Seçilenleri Kontrol Et (${count}) [5x]`;
+        if (checkLbl) checkLbl.textContent = `Seçilenleri Kontrol Et (${count}) [10x]`;
         if (cleanLbl) cleanLbl.textContent = `Temizliğe Gönder (${count})`;
 
         if (checkBtn) checkBtn.disabled = count === 0 || bulkChecking;
@@ -258,11 +445,45 @@
             selectAllCb.indeterminate = count > 0 && count < iccidData.length;
         }
 
-        const cleanCount = iccidData.filter(x => x.status === 'clean').length;
-        const cleaningCount = iccidData.filter(x => isItemCleaning(x)).length;
-        const dirtyCount = iccidData.filter(x => x.status === 'dirty' && !isItemCleaning(x)).length;
-        document.getElementById('iccid-count').textContent =
-            `${iccidData.length} kayıt listeleniyor (Seçili: ${count} | Temiz: ${cleanCount}, Kirli: ${dirtyCount}, Temizlemede: ${cleaningCount})`;
+        // Üst özet rozetleri (durum filtresi hariç, seçili kullanıcı/tip/pospre/arama kapsamındaki gerçek sayılar)
+        const checkedNames = [...document.querySelectorAll('.iccid-user-cb:checked')].map(cb => cb.dataset.name);
+        const typeFilter = document.getElementById('filter-type').value;
+        const pospreFilter = document.getElementById('filter-pospre')?.value || 'all';
+        const statusFilter = document.getElementById('filter-status').value;
+        const baseScope = allLoadedLines.filter(item => {
+            if (!checkedNames.includes(item.owner)) return false;
+            if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+            if (pospreFilter !== 'all' && (item.pos_pre || '-') !== pospreFilter) return false;
+            return true;
+        });
+
+        const cleanCount = baseScope.filter(x => x.status === 'clean').length;
+        const cleaningCount = baseScope.filter(x => isItemCleaning(x)).length;
+        const dirtyCount = baseScope.filter(x => x.status === 'dirty' && !isItemCleaning(x)).length;
+
+        const elTotal = document.getElementById('stat-total');
+        const elClean = document.getElementById('stat-clean');
+        const elDirty = document.getElementById('stat-dirty');
+        const elCleaning = document.getElementById('stat-cleaning');
+        if (elTotal) elTotal.textContent = baseScope.length;
+        if (elClean) elClean.textContent = cleanCount;
+        if (elDirty) elDirty.textContent = dirtyCount;
+        if (elCleaning) elCleaning.textContent = cleaningCount;
+
+        ['all', 'clean', 'dirty', 'cleaning'].forEach(k => {
+            const p = document.getElementById('pill-' + k);
+            if (p) p.classList.toggle('active', statusFilter === k);
+        });
+
+        const bulkBar = document.getElementById('dc-bulk-bar');
+        if (bulkBar) bulkBar.classList.toggle('has-selection', count > 0);
+
+        const clearSelBtn = document.getElementById('btn-clear-selection');
+        if (clearSelBtn) clearSelBtn.style.display = count > 0 ? 'inline' : 'none';
+
+        document.getElementById('iccid-count').innerHTML = count > 0
+            ? `<strong>${iccidData.length}</strong> kayıt listeleniyor &nbsp;•&nbsp; <strong style="color:#00d4ff;">${count} hat seçildi</strong>`
+            : `<strong>${iccidData.length}</strong> kayıt listeleniyor`;
     }
 
     function onRowSelectChange(msisdn, isChecked) {
@@ -536,7 +757,7 @@
         bulkChecking = true;
 
         const checkSelBtn = document.getElementById('btn-check-selected');
-        setLoading(checkSelBtn, true, '5x Kontrol Ediliyor...');
+        setLoading(checkSelBtn, true, '10x Kontrol Ediliyor...');
 
         const progressCard = document.getElementById('bulk-progress-card');
         const progressFill = document.getElementById('bulk-progress-fill');
@@ -546,26 +767,56 @@
         const total = queue.length;
         let completed = 0;
 
-        progressLabel.textContent = `Seçili hatlar kontrol ediliyor (${PARALLEL_LIMIT}'li paralel): 0 / ${total}`;
+        progressLabel.textContent = `Seçili hatlar kontrol ediliyor (${PARALLEL_LIMIT}x ayrı-oturum paralel): 0 / ${total}`;
         progressFill.style.width = '0%';
 
-        async function worker() {
-            while (queue.length > 0) {
-                const msisdn = queue.shift();
-                if (!msisdn) break;
-                await checkICCID(msisdn);
-                completed++;
-                progressLabel.textContent = `Seçili hatlar kontrol ediliyor (${PARALLEL_LIMIT}'li paralel): ${completed} / ${total}`;
-                progressFill.style.width = ((completed / total) * 100) + '%';
-            }
-        }
+        // 20'lik paketler halinde backend'e gönder (10 paralel izole oturumla ~15 sn/paket)
+        for (let i = 0; i < total; i += BATCH_CHUNK_SIZE) {
+            const chunk = queue.slice(i, i + BATCH_CHUNK_SIZE);
+            chunk.forEach(m => {
+                const sc = document.getElementById('status-' + m);
+                if (sc) sc.innerHTML = '<span class="badge badge-info"><i class="fas fa-spinner fa-spin"></i> Kontrol</span>';
+            });
 
-        const workerCount = Math.min(PARALLEL_LIMIT, total);
-        const workers = [];
-        for (let i = 0; i < workerCount; i++) {
-            workers.push(worker());
+            try {
+                const res = await apiCall('/api/iccid/check-batch', 'POST', { msisdns: chunk, concurrency: PARALLEL_LIMIT });
+                if (res.success && Array.isArray(res.data)) {
+                    res.data.forEach(r => {
+                        const m = String(r.msisdn);
+                        const statusCell = document.getElementById('status-' + m);
+                        const detailCell = document.getElementById('detail-' + m);
+                        const row = document.getElementById('row-' + m);
+                        if (r.success) {
+                            const st = r.status;
+                            const dbs = r.details;
+                            const item = iccidData.find(x => String(x.msisdn) === m);
+                            const orig = allLoadedLines.find(x => String(x.msisdn) === m);
+                            if (item) { item.status = st; item.details = dbs; if (st === 'clean' || st === 'dirty') { delete item.next_check_at; delete item.cleaned_at; } }
+                            if (orig) { orig.status = st; orig.details = dbs; if (st === 'clean' || st === 'dirty') { delete orig.next_check_at; delete orig.cleaned_at; } }
+                            if (row) {
+                                row.classList.remove('row-clean', 'row-dirty');
+                                if (st === 'clean') row.classList.add('row-clean');
+                                if (st === 'dirty') row.classList.add('row-dirty');
+                            }
+                            if (statusCell) statusCell.innerHTML = buildStatusBadgeHtml(st, null, null);
+                            if (detailCell) detailCell.innerHTML = buildDetailsHtml(dbs);
+                        } else {
+                            if (statusCell) statusCell.innerHTML = '<span class="badge badge-warning"><i class="fas fa-exclamation"></i> Hata</span>';
+                            if (detailCell) detailCell.innerHTML = '<span class="text-danger">' + escapeHtml(r.error || 'Kontrol hatası') + '</span>';
+                        }
+                    });
+                } else {
+                    showToast(res.error || 'Toplu kontrol hatası', 'error');
+                }
+            } catch (e) {
+                showToast('Bağlantı hatası: ' + e.message, 'error');
+            }
+
+            completed = Math.min(total, i + chunk.length);
+            progressLabel.textContent = `Seçili hatlar kontrol ediliyor (${PARALLEL_LIMIT}'li tek-oturum paralel): ${completed} / ${total}`;
+            progressFill.style.width = ((completed / total) * 100) + '%';
+            updateSelectionUI();
         }
-        await Promise.all(workers);
 
         progressLabel.textContent = `Seçili hatların kontrolü tamamlandı: ${total} / ${total}`;
         showToast(`Seçilen ${total} hattın kontrolü tamamlandı!`, 'success');

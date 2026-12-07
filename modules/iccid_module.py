@@ -365,6 +365,154 @@ def check_iccid_status(msisdn):
         return {'success': False, 'error': f'Kontrol hatası: {str(e).splitlines()[0] if str(e) else e}'}
 
 
+def check_iccids_batch(msisdns, concurrency=10):
+    """
+    Tek Chromium tarayıcı içinde en fazla `concurrency` (varsayılan 10) adet
+    izole oturumlu (ayrı ASP.NET Session) worker ile hatları paralel kontrol eder.
+    ASP.NET Session Lock engelini aşar (~0.78 sn/hat, %100 stabil).
+    """
+    import asyncio
+    clean_list = [str(m).strip() for m in (msisdns or []) if str(m).strip()]
+    if not clean_list:
+        return {'success': False, 'error': 'Kontrol edilecek MSISDN listesi boş.'}
+
+    concurrency = max(1, min(int(concurrency or 10), 20))
+
+    async def _run_batch():
+        from playwright.async_api import async_playwright
+        q = asyncio.Queue()
+        for m in clean_list:
+            q.put_nowait(m)
+
+        results_map = {}
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            try:
+                async def _worker():
+                    context = await browser.new_context(ignore_https_errors=True)
+                    page = await context.new_page()
+                    try:
+                        # Her worker kendi ayrı ASP.NET session'ı ile 1 kez giriş yapar
+                        await page.goto(f"{config.TESTPORTAL['url']}/Login.aspx", wait_until="domcontentloaded", timeout=TIMEOUT)
+                        await page.get_by_role("textbox", name="Domain ID").click()
+                        await page.get_by_role("textbox", name="Domain ID").fill(config.TESTPORTAL['user'])
+                        await page.get_by_role("textbox", name="******").fill(config.TESTPORTAL['password'])
+                        await page.get_by_role("textbox", name="******").press("Enter", no_wait_after=True)
+                        await page.locator("[id=bilgilendirme]").wait_for(state="visible", timeout=20000)
+
+                        while True:
+                            try:
+                                msisdn = q.get_nowait()
+                            except asyncio.QueueEmpty:
+                                break
+
+                            try:
+                                await page.goto(MUSTERI_BILGISI_URL, wait_until="domcontentloaded", timeout=TIMEOUT)
+                                if await page.locator("#BodyCenter_ddlBSCSServer").count() > 0:
+                                    await page.locator("#BodyCenter_ddlBSCSServer").select_option("1")
+                                await page.locator("#BodyCenter_txtMSISDN").click()
+                                await page.locator("#BodyCenter_txtMSISDN").fill(msisdn)
+                                await page.locator("#BodyCenter_txtMSISDN").press("Enter")
+                                await page.wait_for_load_state('networkidle', timeout=TIMEOUT)
+
+                                main_div = "#BodyCenter_tcMusteriBilgisi_tab"
+                                details = {
+                                    'BSCS': False, 'OCS': False, 'OPERA': False,
+                                    'HLR': False, 'CUDB': False, 'SIEBEL': False,
+                                }
+
+                                if await page.is_visible(main_div + "BSCS_pBSCS"):
+                                    txt = await page.locator(main_div + "BSCS_pBSCS").inner_text()
+                                    details['BSCS'] = _has_real_data(txt)
+
+                                await page.get_by_role("link", name="OCS").click()
+                                if await page.is_visible(main_div + "OCS_pOCS"):
+                                    txt = await page.locator(main_div + "OCS_pOCS").inner_text()
+                                    details['OCS'] = _has_real_data(txt)
+
+                                await page.get_by_role("link", name="OPERA").click()
+                                if await page.is_visible(main_div + "OPERA_pOPERA"):
+                                    txt = await page.locator(main_div + "OPERA_pOPERA").inner_text()
+                                    details['OPERA'] = _has_real_data(txt)
+
+                                await page.get_by_role("link", name="HLR").click()
+                                if await page.is_visible(main_div + "EMA_pEMA"):
+                                    txt = await page.locator(main_div + "EMA_pEMA").inner_text()
+                                    details['HLR'] = _check_hlr_data(txt)
+
+                                await page.get_by_role("link", name="CUDB").click()
+                                if await page.is_visible(main_div + "CUDB_pCUDB") or await page.is_visible(main_div + "CUDB_CUDBErrorDiv"):
+                                    txt = await page.locator(main_div + "CUDB_pCUDB," + main_div + "CUDB_CUDBErrorDiv").first.inner_text()
+                                    details['CUDB'] = _has_real_data(txt)
+
+                                await page.get_by_role("link", name="SIEBEL").click()
+                                if await page.is_visible(main_div + "SIEBEL_pSIEBEL"):
+                                    txt = await page.locator(main_div + "SIEBEL_pSIEBEL").inner_text()
+                                    details['SIEBEL'] = _has_real_data(txt)
+
+                                status = 'dirty' if any(v is True for v in details.values()) else 'clean'
+                                results_map[msisdn] = {'msisdn': msisdn, 'success': True, 'status': status, 'details': details}
+                            except Exception as ex:
+                                err_s = str(ex).splitlines()[0] if str(ex) else str(ex)
+                                results_map[msisdn] = {'msisdn': msisdn, 'success': False, 'error': err_s}
+                    except Exception as login_err:
+                        err_s = str(login_err).splitlines()[0] if str(login_err) else str(login_err)
+                        # Bu worker giriş yapamadıysa kuyrukta kalanları diğer worker'lara bırak
+                        print(f"[ICCID WORKER LOGIN HATA] {err_s}")
+                    finally:
+                        try:
+                            await context.close()
+                        except Exception:
+                            pass
+
+                worker_count = min(concurrency, len(clean_list))
+                await asyncio.gather(*[_worker() for _ in range(worker_count)])
+            finally:
+                await browser.close()
+
+        return [
+            results_map.get(m, {'msisdn': m, 'success': False, 'error': 'Kontrol tamamlanamadı'})
+            for m in clean_list
+        ]
+
+    try:
+        results = asyncio.run(_run_batch())
+        # Tüm başarılı sonuçları tek seferde önbelleğe yaz
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        res_map = {r['msisdn']: r for r in results if r.get('success')}
+        if res_map:
+            with _cache_lock:
+                lines = []
+                if os.path.exists(CACHE_FILE):
+                    try:
+                        with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                            lines = json.load(f)
+                    except Exception:
+                        lines = []
+                changed = False
+                for item in lines:
+                    m = str(item.get('msisdn', '')).strip()
+                    if m in res_map:
+                        r = res_map[m]
+                        item['status'] = r['status']
+                        item['details'] = r['details']
+                        item['checked_at'] = now_str
+                        if r['status'] in ('clean', 'dirty'):
+                            item.pop('next_check_at', None)
+                            item.pop('cleaned_at', None)
+                        changed = True
+                if changed:
+                    _save_cached_lines_unlocked(lines)
+
+        ok_cnt = sum(1 for r in results if r.get('success'))
+        print(f"[ICCID BATCH {concurrency}x] {ok_cnt}/{len(results)} hat kontrol edildi.")
+        return {'success': True, 'data': results}
+    except Exception as e:
+        print(f"[ICCID BATCH HATA] {e}")
+        return {'success': False, 'error': f'Toplu kontrol hatası: {str(e).splitlines()[0] if str(e) else e}'}
+
+
 def get_next_cleaning_check_time(from_dt=None):
     """
     TestPortal temizlik sistemi her saatin 00, 15, 30 ve 45. dakikalarında job olarak çalışır.

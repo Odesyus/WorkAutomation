@@ -481,6 +481,19 @@ def api_iccid_check():
     return fail(result['error'], 500)
 
 
+@app.route('/api/iccid/check-batch', methods=['POST'])
+def api_iccid_check_batch():
+    d = body()
+    msisdns = d.get('msisdns', [])
+    if isinstance(msisdns, str):
+        msisdns = [msisdns]
+    concurrency = int(d.get('concurrency', 10) or 10)
+    result = iccid_module.check_iccids_batch(msisdns, concurrency=concurrency)
+    if result['success']:
+        return ok(result['data'])
+    return fail(result['error'], 500)
+
+
 @app.route('/api/iccid/clean', methods=['POST'])
 def api_iccid_clean():
     d = body()
