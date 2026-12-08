@@ -14,11 +14,17 @@
 </head>
 <body class="theme-modern">
     <script>document.body.className = 'theme-' + (localStorage.getItem('theme') || 'modern');</script>
-    <!-- Sidebar Navigation -->
-    <nav class="sidebar">
-        <div class="sidebar-header">
-            <i class="fas fa-rocket"></i>
-            <span>Otomasyon</span>
+    <!-- Sidebar Navigation (Hamburger Slide-Over Drawer) -->
+    <div id="navDrawerBackdrop" class="nav-drawer-backdrop" onclick="closeNavDrawer()"></div>
+    <nav class="sidebar" id="mainNavSidebar">
+        <div class="sidebar-header" style="justify-content: space-between;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <i class="fas fa-rocket"></i>
+                <span>Otomasyon</span>
+            </div>
+            <button type="button" onclick="closeNavDrawer()" title="Menüyü Kapat (Esc)" style="width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: #cbd5e1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">
+                <i class="fas fa-times" style="font-size: 13px; color: inherit;"></i>
+            </button>
         </div>
         <ul class="nav-links">
             <li class="{{ 'active' if active_page == 'home' }}">
@@ -80,7 +86,12 @@
     <!-- Main Content -->
     <main class="main-content">
         <header class="top-bar">
-            <h1>{% block page_title %}Dashboard{% endblock %}</h1>
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <button type="button" id="btn-nav-hamburger" class="nav-hamburger-btn" onclick="toggleNavDrawer()" title="Navigasyon Menüsü">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <h1 style="margin: 0;">{% block page_title %}Dashboard{% endblock %}</h1>
+            </div>
             <div class="user-info" style="display: flex; align-items: center; gap: 12px;">
                 <button type="button" id="btn-toggle-locks-dock" onclick="toggleGlobalLocksDock()" title="Kullanımdaki Datalarım Panelini Aç / Kapat" style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; border: 1px solid rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.14); color: #e9d5ff; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.15s;">
                     <i class="fas fa-lock" style="color: #c084fc;"></i>
@@ -115,8 +126,63 @@
         </div>
     </div>
 
-    <!-- Sağ Sabit Panel: Kullanımdaki Datalarım (Tüm Ekranlarda Görünür) -->
+    <!-- Sağ Sabit Panel & Hamburger Sol Navigasyon Stilleri -->
     <style>
+      /* Sol Navigasyon Hamburger Drawer (Tüm Ekranlarda Tam Genişlik) */
+      .sidebar {
+        transform: translateX(-100%) !important;
+        z-index: 950 !important;
+        box-shadow: none;
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease !important;
+      }
+      .sidebar.nav-open {
+        transform: translateX(0) !important;
+        box-shadow: 12px 0 40px rgba(0, 0, 0, 0.6);
+      }
+      .main-content {
+        margin-left: 0 !important;
+        width: 100% !important;
+      }
+      .mobile-menu-btn,
+      .sidebar-overlay {
+        display: none !important;
+      }
+      .nav-drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 23, 0.58);
+        backdrop-filter: blur(3px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+        z-index: 940;
+      }
+      .nav-drawer-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .nav-hamburger-btn {
+        width: 38px;
+        height: 38px;
+        border-radius: 9px;
+        border: 1px solid rgba(0, 212, 255, 0.32);
+        background: rgba(0, 212, 255, 0.1);
+        color: #e2e8f0;
+        font-size: 16px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 0.16s ease;
+        flex-shrink: 0;
+      }
+      .nav-hamburger-btn:hover {
+        background: rgba(0, 212, 255, 0.22);
+        border-color: #00d4ff;
+        color: #fff;
+        box-shadow: 0 0 12px rgba(0, 212, 255, 0.22);
+      }
+
       .locks-dock {
         position: fixed;
         top: 68px;
@@ -142,7 +208,7 @@
         opacity: 1;
         pointer-events: auto;
       }
-      @media (min-width: 1480px) {
+      @media (min-width: 1320px) {
         body.locks-dock-open .main-content {
           padding-right: 315px;
           transition: padding-right 0.22s ease;
@@ -288,6 +354,24 @@
 
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
     <script>
+      // Sol Navigasyon Hamburger Drawer
+      function openNavDrawer() {
+        document.getElementById('mainNavSidebar')?.classList.add('nav-open');
+        document.getElementById('navDrawerBackdrop')?.classList.add('open');
+      }
+      function closeNavDrawer() {
+        document.getElementById('mainNavSidebar')?.classList.remove('nav-open');
+        document.getElementById('navDrawerBackdrop')?.classList.remove('open');
+      }
+      function toggleNavDrawer() {
+        const sb = document.getElementById('mainNavSidebar');
+        if (sb && sb.classList.contains('nav-open')) closeNavDrawer();
+        else openNavDrawer();
+      }
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeNavDrawer();
+      });
+
       let _dockItems = [];
       let _dockTab = 'mine';
 
@@ -398,7 +482,7 @@
 
       document.addEventListener('DOMContentLoaded', () => {
         const savedOpen = localStorage.getItem('locks_dock_open');
-        if (savedOpen === '1' || (savedOpen === null && window.innerWidth >= 1480)) {
+        if (savedOpen === '1' || (savedOpen === null && window.innerWidth >= 1320)) {
           document.body.classList.add('locks-dock-open');
         }
         refreshGlobalLocksDock(false);
