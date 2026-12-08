@@ -68,9 +68,13 @@
                 <i class="fas fa-sync-alt" id="update-icon"></i>
                 <span id="update-btn-label">Güncellemeleri Denetle</span>
             </button>
-            <button id="theme-toggle" class="theme-btn">
+            <button id="theme-toggle" class="theme-btn" style="margin-bottom: 8px;">
                 <i class="fas fa-moon"></i>
                 <span>Tema Değiştir</span>
+            </button>
+            <button id="density-toggle" class="theme-btn" onclick="toggleCompactMode()" title="150% ölçekli / küçük ekranlar için kompakt görünüm">
+                <i class="fas fa-compress-alt"></i>
+                <span id="density-btn-label">Kompakt Görünüm</span>
             </button>
         </div>
     </nav>
@@ -133,11 +137,75 @@
         transform: translateX(-100%) !important;
         z-index: 950 !important;
         box-shadow: none;
+        max-height: 100vh;
+        overflow: hidden;
         transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease !important;
+      }
+      .sidebar .nav-links {
+        overflow-y: auto;
+        min-height: 0;
+        flex: 1;
+      }
+      .sidebar .sidebar-footer {
+        flex-shrink: 0;
       }
       .sidebar.nav-open {
         transform: translateX(0) !important;
         box-shadow: 12px 0 40px rgba(0, 0, 0, 0.6);
+      }
+
+      /* %150 DPI (1280x720 efektif) & Küçük Ekran Otomatik Adaptasyonu */
+      @media (max-width: 1380px), (max-height: 820px) {
+        .sidebar .sidebar-header { padding: 13px 16px !important; font-size: 16px !important; }
+        .sidebar .nav-links { padding: 8px 10px !important; }
+        .sidebar .nav-links a,
+        .sidebar .nav-group-header { padding: 8px 11px !important; font-size: 13px !important; }
+        .sidebar .sidebar-footer { padding: 10px 12px !important; }
+        .sidebar .theme-btn { padding: 7px 10px !important; font-size: 12px !important; margin-bottom: 6px !important; }
+        .top-bar { padding: 10px 16px !important; gap: 8px; flex-wrap: wrap; }
+        .top-bar h1 { font-size: 1.15rem !important; }
+        .content { padding: 12px 14px !important; }
+      }
+
+      /* Manuel veya Otomatik Kompakt Mod (%150 DPI için %88 ölçek etkisi) */
+      html.ui-compact {
+        font-size: 13px;
+      }
+      html.ui-compact body {
+        font-size: 12.5px;
+      }
+      html.ui-compact .top-bar {
+        padding: 8px 14px !important;
+      }
+      html.ui-compact .top-bar h1 {
+        font-size: 1.08rem !important;
+      }
+      html.ui-compact .content {
+        padding: 10px 12px !important;
+      }
+      html.ui-compact .card-header {
+        padding: 10px 14px !important;
+      }
+      html.ui-compact .card-body {
+        padding: 12px 14px !important;
+      }
+      html.ui-compact .btn {
+        padding: 6px 11px;
+        font-size: 0.78rem;
+      }
+      html.ui-compact .btn-sm {
+        padding: 4px 8px;
+        font-size: 0.73rem;
+      }
+      html.ui-compact .sidebar {
+        width: 228px;
+      }
+      html.ui-compact .sidebar .sidebar-header { padding: 11px 14px !important; font-size: 15px !important; }
+      html.ui-compact .sidebar .nav-links a,
+      html.ui-compact .sidebar .nav-group-header { padding: 7px 10px !important; font-size: 12.5px !important; }
+      html.ui-compact .locks-dock {
+        width: 265px;
+        top: 56px;
       }
       .main-content {
         margin-left: 0 !important;
@@ -208,7 +276,7 @@
         opacity: 1;
         pointer-events: auto;
       }
-      @media (min-width: 1320px) {
+      @media (min-width: 1480px) {
         body.locks-dock-open .main-content {
           padding-right: 315px;
           transition: padding-right 0.22s ease;
@@ -480,9 +548,28 @@
 
       window.refreshGlobalLocksDock = refreshGlobalLocksDock;
 
+      // Kompakt Görünüm (%150 DPI ekranlar için otomatik veya tek tıkla)
+      function applyCompactMode(enabled) {
+        document.documentElement.classList.toggle('ui-compact', enabled);
+        const lbl = document.getElementById('density-btn-label');
+        if (lbl) lbl.textContent = enabled ? 'Normal Görünüm' : 'Kompakt Görünüm';
+      }
+      function toggleCompactMode() {
+        const next = !document.documentElement.classList.contains('ui-compact');
+        localStorage.setItem('ui_compact_mode', next ? '1' : '0');
+        applyCompactMode(next);
+      }
+
       document.addEventListener('DOMContentLoaded', () => {
+        // %150+ DPI (ör. 1920x1080 @ %150 -> 1280x720) otomatik algılama
+        const savedCompact = localStorage.getItem('ui_compact_mode');
+        const isHighDpiSmallViewport = (window.devicePixelRatio >= 1.4 && (window.innerWidth <= 1380 || window.innerHeight <= 800));
+        if (savedCompact === '1' || (savedCompact === null && isHighDpiSmallViewport)) {
+          applyCompactMode(true);
+        }
+
         const savedOpen = localStorage.getItem('locks_dock_open');
-        if (savedOpen === '1' || (savedOpen === null && window.innerWidth >= 1320)) {
+        if (savedOpen === '1' || (savedOpen === null && window.innerWidth >= 1480)) {
           document.body.classList.add('locks-dock-open');
         }
         refreshGlobalLocksDock(false);
