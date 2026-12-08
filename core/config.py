@@ -76,6 +76,9 @@ URLS = {
     'testportal': 'https://testportal'
 }
 
+# Ekip İçi Ortak Hat Rezervasyonu (Firebase Realtime Database)
+FIREBASE_RTDB_URL = 'https://test-otomasyon-dashboard-db-default-rtdb.europe-west1.firebasedatabase.app'
+
 # Opera Kullanıcıları (Ortak / Koda gömülü)
 OPERA_USERS = {
     '61044774': {

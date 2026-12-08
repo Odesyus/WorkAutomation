@@ -82,6 +82,11 @@
         <header class="top-bar">
             <h1>{% block page_title %}Dashboard{% endblock %}</h1>
             <div class="user-info" style="display: flex; align-items: center; gap: 12px;">
+                <button type="button" id="btn-toggle-locks-dock" onclick="toggleGlobalLocksDock()" title="Kullanımdaki Datalarım Panelini Aç / Kapat" style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; border: 1px solid rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.14); color: #e9d5ff; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.15s;">
+                    <i class="fas fa-lock" style="color: #c084fc;"></i>
+                    <span>Datalarım</span>
+                    <span id="topbar-my-locks-badge" style="min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #a855f7; color: #fff; font-size: 0.7rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;">0</span>
+                </button>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <i class="fas fa-user-circle" style="font-size: 1.25rem; color: var(--primary, #00d4ff);"></i>
                     <span style="font-weight: 600; font-size: 0.92rem;">{{ current_user.name or current_user.user or 'Operatör' }}</span>
@@ -110,10 +115,296 @@
         </div>
     </div>
 
+    <!-- Sağ Sabit Panel: Kullanımdaki Datalarım (Tüm Ekranlarda Görünür) -->
+    <style>
+      .locks-dock {
+        position: fixed;
+        top: 68px;
+        right: 14px;
+        bottom: 14px;
+        width: 295px;
+        background: rgba(13, 21, 38, 0.96);
+        border: 1px solid rgba(168, 85, 247, 0.32);
+        border-radius: 14px;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(10px);
+        z-index: 820;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        transform: translateX(330px);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      }
+      body.locks-dock-open .locks-dock {
+        transform: translateX(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+      @media (min-width: 1480px) {
+        body.locks-dock-open .main-content {
+          padding-right: 315px;
+          transition: padding-right 0.22s ease;
+        }
+      }
+      .locks-dock-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 13px;
+        background: rgba(15, 23, 42, 0.95);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .locks-dock-head h4 {
+        margin: 0;
+        font-size: 0.86rem;
+        color: #f1f5f9;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .locks-dock-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 8px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+      .locks-tab-btn {
+        padding: 5px 8px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.03);
+        color: #94a3b8;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.14s;
+      }
+      .locks-tab-btn.active {
+        background: rgba(168, 85, 247, 0.2);
+        border-color: rgba(168, 85, 247, 0.55);
+        color: #f3e8ff;
+      }
+      .locks-dock-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .dock-line-card {
+        padding: 9px 10px;
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .dock-line-card.mine {
+        border-color: rgba(0, 212, 255, 0.35);
+        background: rgba(0, 212, 255, 0.05);
+      }
+      .dock-line-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .dock-msisdn {
+        font-family: 'Consolas', monospace;
+        font-size: 0.88rem;
+        font-weight: 700;
+        color: #f8fafc;
+        cursor: pointer;
+      }
+      .dock-msisdn:hover { color: #00d4ff; }
+      .dock-kv {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+        font-family: 'Consolas', monospace;
+        font-size: 0.71rem;
+        color: #94a3b8;
+      }
+      .dock-copy-btn {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #cbd5e1;
+        border-radius: 5px;
+        padding: 2px 6px;
+        font-size: 0.67rem;
+        cursor: pointer;
+      }
+      .dock-copy-btn:hover { background: rgba(0, 212, 255, 0.2); color: #fff; border-color: #00d4ff; }
+      .dock-note {
+        font-size: 0.74rem;
+        color: #e9d5ff;
+        background: rgba(168, 85, 247, 0.12);
+        border-radius: 6px;
+        padding: 3px 7px;
+      }
+      .dock-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.69rem;
+        color: #64748b;
+        margin-top: 2px;
+      }
+    </style>
+
+    <aside id="globalLocksDock" class="locks-dock" aria-label="Kullanımdaki Datalarım">
+      <div class="locks-dock-head">
+        <h4><i class="fas fa-lock" style="color:#c084fc;"></i> Kullanımdaki Datalar</h4>
+        <div style="display:flex; gap:5px;">
+          <button type="button" class="dock-copy-btn" onclick="refreshGlobalLocksDock(true)" title="Yenile">
+            <i class="fas fa-sync-alt"></i>
+          </button>
+          <button type="button" class="dock-copy-btn" onclick="toggleGlobalLocksDock(false)" title="Gizle">
+            <i class="fas fa-times"></i>
+          </button>
+        </div>
+      </div>
+      <div class="locks-dock-tabs">
+        <button type="button" class="locks-tab-btn active" id="dock-tab-mine" onclick="setGlobalLocksTab('mine')">
+          Benimkiler (<span id="dock-count-mine">0</span>)
+        </button>
+        <button type="button" class="locks-tab-btn" id="dock-tab-all" onclick="setGlobalLocksTab('all')">
+          Tüm Ekip (<span id="dock-count-all">0</span>)
+        </button>
+      </div>
+      <div id="globalLocksDockBody" class="locks-dock-body">
+        <div style="text-align:center; color:#64748b; font-size:0.78rem; padding:24px 8px;">Yükleniyor...</div>
+      </div>
+    </aside>
+
     <!-- Toast Container -->
     <div id="toast-container"></div>
 
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script>
+      let _dockItems = [];
+      let _dockTab = 'mine';
+
+      function _dockEsc(s) {
+        return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      }
+
+      function toggleGlobalLocksDock(forceState) {
+        const isOpen = document.body.classList.contains('locks-dock-open');
+        const next = typeof forceState === 'boolean' ? forceState : !isOpen;
+        document.body.classList.toggle('locks-dock-open', next);
+        localStorage.setItem('locks_dock_open', next ? '1' : '0');
+      }
+
+      function setGlobalLocksTab(tab) {
+        _dockTab = tab;
+        document.getElementById('dock-tab-mine')?.classList.toggle('active', tab === 'mine');
+        document.getElementById('dock-tab-all')?.classList.toggle('active', tab === 'all');
+        renderGlobalLocksDock();
+      }
+
+      function dockCopy(val, label) {
+        if (!val) return;
+        navigator.clipboard.writeText(String(val)).then(() => {
+          if (typeof showToast === 'function') showToast(`${label || 'Değer'} kopyalandı: ${val}`, 'success');
+        });
+      }
+
+      async function dockUnlockLine(msisdn, ownerName, isMine) {
+        if (!isMine && !confirm(`${msisdn} hattı "${ownerName}" tarafından kullanılıyor. Serbest bırakmak istiyor musunuz?`)) return;
+        try {
+          const resp = await fetch('/api/reservations/unlock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ msisdns: [String(msisdn)] })
+          });
+          const json = await resp.json();
+          if (json.success) {
+            if (typeof showToast === 'function') showToast(`${msisdn} serbest bırakıldı.`, 'success');
+            await refreshGlobalLocksDock(true);
+            if (typeof refreshLocks === 'function') refreshLocks(true);
+          }
+        } catch (_) {}
+      }
+
+      function renderGlobalLocksDock() {
+        const body = document.getElementById('globalLocksDockBody');
+        if (!body) return;
+        const mineItems = _dockItems.filter(x => x.is_mine);
+        const list = _dockTab === 'mine' ? mineItems : _dockItems;
+
+        const cMine = document.getElementById('dock-count-mine');
+        const cAll = document.getElementById('dock-count-all');
+        const topBadge = document.getElementById('topbar-my-locks-badge');
+        if (cMine) cMine.textContent = mineItems.length;
+        if (cAll) cAll.textContent = _dockItems.length;
+        if (topBadge) topBadge.textContent = mineItems.length;
+
+        if (!list.length) {
+          body.innerHTML = _dockTab === 'mine'
+            ? '<div style="text-align:center; color:#64748b; font-size:0.78rem; padding:26px 10px; line-height:1.5;"><i class="fas fa-lock-open" style="font-size:1.3rem; margin-bottom:8px; display:block; opacity:0.5;"></i>Şu an üzerinizde kilitli data yok.<br>Data Kontrol\'den <b>🔒</b> ile kullanıma alabilirsiniz.</div>'
+            : '<div style="text-align:center; color:#64748b; font-size:0.78rem; padding:26px 10px;">Ekipte şu an kilitli data yok.</div>';
+          return;
+        }
+
+        body.innerHTML = list.map(it => {
+          const pp = it.pos_pre && it.pos_pre !== '-' ? it.pos_pre : '';
+          const expShort = (it.expires_at || '').slice(5);
+          return `
+            <div class="dock-line-card ${it.is_mine ? 'mine' : ''}">
+              <div class="dock-line-top">
+                <span class="dock-msisdn" onclick="dockCopy('${_dockEsc(it.msisdn)}', 'MSISDN')" title="MSISDN kopyalamak için tıkla">${_dockEsc(it.msisdn)}</span>
+                <div style="display:flex; gap:4px; align-items:center;">
+                  ${pp ? `<span class="badge badge-info" style="font-size:0.65rem; padding:1px 5px;">${_dockEsc(pp)}</span>` : ''}
+                  <button type="button" class="dock-copy-btn" onclick="dockUnlockLine('${_dockEsc(it.msisdn)}','${_dockEsc(it.user_name)}',${it.is_mine ? 'true' : 'false'})" title="Serbest Bırak" style="color:#f87171; border-color:rgba(248,113,113,0.35);">
+                    <i class="fas fa-unlock"></i> Bırak
+                  </button>
+                </div>
+              </div>
+              ${it.imsi ? `<div class="dock-kv"><span>IMSI: ${_dockEsc(it.imsi)}</span><button type="button" class="dock-copy-btn" onclick="dockCopy('${_dockEsc(it.imsi)}','IMSI')"><i class="fas fa-copy"></i></button></div>` : ''}
+              ${it.iccid ? `<div class="dock-kv"><span>ICCID: ${_dockEsc(it.iccid)}</span><button type="button" class="dock-copy-btn" onclick="dockCopy('${_dockEsc(it.iccid)}','ICCID')"><i class="fas fa-copy"></i></button></div>` : ''}
+              ${it.note ? `<div class="dock-note"><i class="fas fa-sticky-note" style="margin-right:4px;opacity:0.75;"></i>${_dockEsc(it.note)}</div>` : ''}
+              <div class="dock-foot">
+                <span><i class="fas fa-user"></i> ${_dockEsc((it.user_name || '').split(' ')[0])}${it.is_mine ? ' (Siz)' : ''}</span>
+                <span title="Bitiş: ${_dockEsc(it.expires_at || '-')}">Bitiş: ${_dockEsc(expShort || '-')}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      async function refreshGlobalLocksDock(force) {
+        try {
+          const resp = await fetch('/api/reservations/list', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ force: Boolean(force) })
+          });
+          const json = await resp.json();
+          if (json.success && json.data) {
+            _dockItems = json.data.items || [];
+            renderGlobalLocksDock();
+          }
+        } catch (_) {}
+      }
+
+      window.refreshGlobalLocksDock = refreshGlobalLocksDock;
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const savedOpen = localStorage.getItem('locks_dock_open');
+        if (savedOpen === '1' || (savedOpen === null && window.innerWidth >= 1480)) {
+          document.body.classList.add('locks-dock-open');
+        }
+        refreshGlobalLocksDock(false);
+        setInterval(() => refreshGlobalLocksDock(false), 30000);
+      });
+    </script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -315,23 +315,31 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
     else:
         page.locator("input[name=\"pt1:r1:1:r1:2:it20\"]").fill("ada")
 
-    # Kimlik Türü seçimi (soc7): Kesinlikle TC ÇİPLİ KİMLİK KARTI (value='2')
+    # Kimlik Türü seçimi (soc7): Kesinlikle TC ÇİPLİ KİMLİK KARTI (value '5' veya '2' olabilir)
     wait_glasspane()
     def _get_soc7():
         loc = page.locator("select[name*='soc7']")
         return loc.first if loc.count() > 0 else page.locator("select[name=\"pt1:r1:1:r1:2:soc7\"]")
 
+    def _is_cipli_selected():
+        try:
+            return bool(_get_soc7().evaluate(
+                "el => el.selectedIndex >= 0 && (el.options[el.selectedIndex].text || '').toUpperCase().includes('ÇİPLİ KİMLİK')"
+            ))
+        except Exception:
+            return False
+
     gec_tarih_loc = page.get_by_role("textbox", name=re.compile(r"Geçerlilik Tarihi", re.I)).first
     seri_no_loc = page.get_by_role("textbox", name=re.compile(r"Seri Numarası", re.I)).first
     for _soc_attempt in range(3):
         try:
-            if gec_tarih_loc.count() > 0 and gec_tarih_loc.is_visible() and _get_soc7().input_value() == "2":
+            if gec_tarih_loc.count() > 0 and gec_tarih_loc.is_visible() and _is_cipli_selected():
                 break
 
-            if _soc_attempt > 0 or _get_soc7().input_value() == "2":
+            if _soc_attempt > 0:
                 ks = _get_soc7()
                 ks.focus()
-                ks.select_option(value="1")
+                ks.select_option(index=0)
                 ks.dispatch_event("change")
                 ks.press("Tab")
                 try:
@@ -345,7 +353,7 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
             try:
                 ks.select_option(label="TC ÇİPLİ KİMLİK KARTI")
             except Exception:
-                ks.select_option(value="2")
+                ks.select_option(value="5")
             ks.dispatch_event("change")
             ks.press("Tab")
             try:
@@ -354,8 +362,8 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
                 pass
             wait_glasspane()
             expect(gec_tarih_loc).to_be_visible(timeout=8000)
-            expect(_get_soc7()).to_have_value("2", timeout=5000)
-            break
+            if _is_cipli_selected():
+                break
         except Exception as e:
             print(f"[KİMLİK TÜRÜ SEÇİM DENEME {_soc_attempt + 1}] {e}", flush=True)
 

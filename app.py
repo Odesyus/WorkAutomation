@@ -12,7 +12,7 @@ from datetime import timedelta
 from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for, send_from_directory
 
 from core import config, db_service, doc_indexer
-from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, assistant_module, ssh_log_module, db_console_module
+from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, assistant_module, ssh_log_module, db_console_module, reservation_module
 
 app = Flask(
     __name__,
@@ -289,6 +289,13 @@ def api_opera_start():
     if pos_pre:
         options['pos_pre'] = pos_pre
 
+    if not tckn or not dt:
+        merns_res = opera_module.fetch_merns()
+        if not merns_res.get('success'):
+            return fail(f"MernsDB'den otomatik TCKN çekilemedi: {merns_res.get('error', '')}", 500)
+        tckn = str(merns_res['data'].get('tckn', '')).strip()
+        dt = str(merns_res['data'].get('dt', '')).strip()
+
     if not re.fullmatch(r'\d{11}', tckn):
         return fail('TCKN 11 haneli rakam olmalı.')
     if not re.fullmatch(r'\d{1,2}/\d{1,2}/\d{4}', dt):
@@ -297,7 +304,7 @@ def api_opera_start():
         return fail('ICCID 19-20 haneli rakam olmalı.')
 
     task_id = opera_module.start_activation(tckn, dt, iccid_no, options=options)
-    return ok({'task_id': task_id}, message='Aktivasyon başlatıldı.')
+    return ok({'task_id': task_id, 'tckn': tckn, 'dt': dt}, message='Aktivasyon başlatıldı.')
 
 
 @app.route('/api/opera/start-multi', methods=['POST'])
@@ -370,6 +377,17 @@ def api_opera_screenshot(task_id):
     if result['success']:
         return ok({'screenshot_url': result['screenshot_url']})
     return fail(result['error'])
+
+
+@app.route('/api/opera/history', methods=['GET'])
+def api_opera_history():
+    return ok(opera_module.load_history())
+
+
+@app.route('/api/opera/history', methods=['DELETE'])
+def api_opera_history_clear():
+    opera_module.clear_history()
+    return ok({'cleared': True}, message='Aktivasyon geçmişi temizlendi.')
 
 
 # ----------------------------- ICCID & User API -----------------------------
@@ -502,8 +520,109 @@ def api_iccid_clean():
         msisdns = [msisdns]
     result = iccid_module.clean_iccids(msisdns)
     if result['success']:
+        # Başarıyla temizliğe gönderilen hatların rezervasyon kilidini serbest bırak
+        cleaned_list = (result.get('data') or {}).get('cleaned') or []
+        if cleaned_list:
+            try:
+                reservation_module.unlock_lines(cleaned_list)
+            except Exception:
+                pass
         return ok(result['data'])
     return fail(result['error'], 500)
+
+
+# ----------------------------- Ekip Hat Rezervasyonu (Firebase) -----------------------------
+
+def _get_active_operator():
+    u = session.get('user') or {}
+    saved = config.get_user_credentials() or {}
+    name = str(u.get('name') or saved.get('name') or u.get('user') or saved.get('sicil') or 'Operatör').strip()
+    sicil = str(u.get('user') or u.get('sicil') or saved.get('sicil') or '').strip()
+    return name, sicil
+
+
+@app.route('/api/reservations/list', methods=['POST'])
+def api_reservations_list():
+    d = body()
+    cached = iccid_module.load_cached_lines()
+    meta_by_msisdn = {str(x.get('msisdn', '')).strip(): x for x in cached if x.get('msisdn')}
+    msisdns = d.get('msisdns')
+    if not msisdns:
+        msisdns = list(meta_by_msisdn.keys())
+    force = bool(d.get('force', False))
+    locks_map = reservation_module.map_locks_for_msisdns(msisdns, force_refresh=force)
+    cur_name, cur_sicil = _get_active_operator()
+    cur_name_low = cur_name.lower()
+
+    items = []
+    for m, info in locks_map.items():
+        meta = meta_by_msisdn.get(str(m), {})
+        lk_sicil = str(info.get('user_sicil') or '').strip()
+        lk_name = str(info.get('user_name') or '').strip()
+        is_mine = bool((cur_sicil and lk_sicil and cur_sicil == lk_sicil) or (cur_name_low and lk_name.lower() == cur_name_low))
+        items.append({
+            'msisdn': m,
+            'imsi': meta.get('imsi', ''),
+            'iccid': meta.get('iccid', ''),
+            'pos_pre': meta.get('pos_pre', '-'),
+            'type': meta.get('type', '-'),
+            'owner': meta.get('owner', ''),
+            'user_name': lk_name,
+            'user_sicil': lk_sicil,
+            'note': info.get('note', ''),
+            'locked_at': info.get('locked_at', ''),
+            'expires_at': info.get('expires_at', ''),
+            'is_mine': is_mine,
+        })
+    items.sort(key=lambda x: (not x['is_mine'], x.get('locked_at', '')), reverse=False)
+    return ok({'locks': locks_map, 'items': items, 'current_user': {'name': cur_name, 'sicil': cur_sicil}})
+
+
+@app.route('/api/reservations/lock', methods=['POST'])
+def api_reservations_lock():
+    d = body()
+    msisdns = d.get('msisdns', [])
+    if isinstance(msisdns, str):
+        msisdns = [msisdns]
+    note = str(d.get('note', '')).strip()
+    hours = int(d.get('hours', 8) or 8)
+    cur_name, cur_sicil = _get_active_operator()
+    res = reservation_module.lock_lines(
+        msisdns=msisdns,
+        user_name=cur_name,
+        user_sicil=cur_sicil,
+        note=note,
+        hours=hours,
+        source='manual',
+    )
+    if not res.get('success'):
+        return fail(res.get('error', 'Hat kilitlenemedi.'))
+    return ok(res, message=f"{res['count']} hat sizin adınıza rezerve edildi.")
+
+
+@app.route('/api/reservations/unlock', methods=['POST'])
+def api_reservations_unlock():
+    d = body()
+    msisdns = d.get('msisdns', [])
+    if isinstance(msisdns, str):
+        msisdns = [msisdns]
+    res = reservation_module.unlock_lines(msisdns)
+    if not res.get('success'):
+        return fail(res.get('error', 'Kilit kaldırılamadı.'))
+    return ok(res, message=f"{res['count']} hat serbest bırakıldı.")
+
+
+@app.route('/api/reservations/check', methods=['POST'])
+def api_reservations_check():
+    d = body()
+    msisdns = d.get('msisdns', [])
+    if isinstance(msisdns, str):
+        msisdns = [msisdns]
+    cur_name, cur_sicil = _get_active_operator()
+    conflicts = reservation_module.check_conflicts(
+        msisdns, current_user_sicil=cur_sicil, current_user_name=cur_name
+    )
+    return ok({'conflicts': conflicts})
 
 
 # ----------------------------- MDM/ES API (taslak) -----------------------------

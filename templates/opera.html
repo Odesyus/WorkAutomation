@@ -4,890 +4,991 @@
 {% block page_title %}Opera Aktivasyon{% endblock %}
 
 {% block content %}
-<div class="page-grid">
-    <!-- Form Section -->
-    <div class="card form-card">
-        <div class="card-header">
-            <h3><i class="fas fa-satellite-dish"></i> Aktivasyon Bilgileri</h3>
-        </div>
-        <div class="card-body">
-            <form id="opera-form" onsubmit="return false;">
-                <div class="form-group">
-                    <label for="opera-user"><i class="fas fa-user-shield"></i> Opera Kullanıcısı</label>
-                    <select id="opera-user" name="opera_user">
-                        {% if opera_users %}
-                            {% for u_key, u_data in opera_users.items() %}
-                            <option value="{{ u_data.username }}" {% if u_data.username == default_opera_user %}selected{% endif %}>
-                                {{ u_data.label }}
-                            </option>
-                            {% endfor %}
-                        {% else %}
-                            <option value="61044774" selected>61044774 (Varsayılan)</option>
-                            <option value="CC51">CC51</option>
-                        {% endif %}
-                    </select>
-                </div>
+<style>
+  .op-grid {
+    display: grid;
+    grid-template-columns: minmax(360px, 1.05fr) minmax(360px, 1fr);
+    gap: 1.1rem;
+    align-items: start;
+  }
+  @media (max-width: 1024px) {
+    .op-grid { grid-template-columns: 1fr; }
+  }
+  .op-toggle-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 13px;
+    border-radius: 10px;
+    background: rgba(0, 212, 255, 0.07);
+    border: 1px solid rgba(0, 212, 255, 0.25);
+    margin-bottom: 12px;
+  }
+  .op-toggle-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.84rem;
+    color: #e2e8f0;
+  }
+  .op-toggle-label small { font-size: 0.73rem; color: #94a3b8; }
+  .op-switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .op-switch input { opacity: 0; width: 0; height: 0; }
+  .op-slider {
+    position: absolute;
+    inset: 0;
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 99px;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+  .op-slider:before {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 3px;
+    top: 3px;
+    background: #fff;
+    border-radius: 50%;
+    transition: 0.2s;
+  }
+  .op-switch input:checked + .op-slider { background: #00d4ff; }
+  .op-switch input:checked + .op-slider:before { transform: translateX(20px); }
 
-                <div class="form-group">
-                    <label for="tckn"><i class="fas fa-id-card"></i> TCKN</label>
-                    <div class="input-with-action">
-                        <input type="text" id="tckn" name="tckn" placeholder="11 haneli TC Kimlik No" maxlength="11" pattern="\d{11}" required>
-                        <button type="button" class="btn btn-secondary btn-sm" id="btn-fetch-merns" onclick="fetchMerns()">
-                            <i class="fas fa-download"></i> MernsDB'den Çek
-                        </button>
-                    </div>
-                </div>
+  .op-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .op-preset-btn {
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.035);
+    color: #cbd5e1;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .op-preset-btn:hover { border-color: rgba(0, 212, 255, 0.5); color: #fff; background: rgba(0, 212, 255, 0.1); }
+  .op-preset-btn.active { border-color: #00d4ff; background: rgba(0, 212, 255, 0.18); color: #fff; }
 
-                <div class="form-group">
-                    <label for="dogum_tarihi"><i class="fas fa-calendar-alt"></i> Doğum Tarihi</label>
-                    <input type="text" id="dogum_tarihi" name="dogum_tarihi" placeholder="GG/AA/YYYY" maxlength="10" required>
-                </div>
+  /* Havuz kartları */
+  .pool-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(255, 255, 255, 0.025);
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .pool-item:hover { background: rgba(56, 189, 248, 0.08); border-color: rgba(56, 189, 248, 0.35); }
+  .pool-item.selected { background: rgba(0, 212, 255, 0.13); border-color: #00d4ff; }
+  .pool-item input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; accent-color: #00d4ff; flex-shrink: 0; }
 
-                <div class="form-group">
-                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
-                        <label for="iccid" style="margin-bottom: 0;"><i class="fas fa-sim-card"></i> ICCID</label>
-                        <span id="single-iccid-count" style="font-size: 0.78rem; padding: 2px 9px; border-radius: 999px; background: rgba(99, 102, 241, 0.14); color: var(--primary); font-weight: 600;">
-                            {{ (test_lines or [])|length }} uygun hat
-                        </span>
-                    </div>
+  /* 7 Adımlı Stepper */
+  .op-stepper {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 820px) {
+    .op-stepper { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+  }
+  .op-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 4px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    text-align: center;
+    font-size: 0.7rem;
+    color: #64748b;
+    transition: all 0.2s ease;
+  }
+  .op-step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.06);
+    color: #94a3b8;
+  }
+  .op-step.active {
+    border-color: #00d4ff;
+    background: rgba(0, 212, 255, 0.12);
+    color: #e2e8f0;
+  }
+  .op-step.active .op-step-num { background: #00d4ff; color: #07101f; }
+  .op-step.done {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.1);
+    color: #a7f3d0;
+  }
+  .op-step.done .op-step-num { background: #10b981; color: #052e16; }
 
-                    <div class="pref-chip-group" id="pospre-chip-group" style="margin-bottom: 10px;">
-                        <button type="button" class="pref-chip" data-pospre="all" onclick="filterIccidSelect('all')" style="cursor: pointer; color: inherit;">
-                            <i class="fas fa-layer-group"></i>
-                            <span>Tümü</span>
-                        </button>
-                        <button type="button" class="pref-chip active" data-pospre="Pos" onclick="filterIccidSelect('Pos')" style="cursor: pointer; color: inherit;">
-                            <i class="fas fa-file-invoice"></i>
-                            <span>Faturalı (Pos)</span>
-                        </button>
-                        <button type="button" class="pref-chip" data-pospre="Pre" onclick="filterIccidSelect('Pre')" style="cursor: pointer; color: inherit;">
-                            <i class="fas fa-wallet"></i>
-                            <span>Faturasız (Pre)</span>
-                        </button>
-                    </div>
+  /* Bitiş Özet Kartı */
+  .op-summary-box {
+    display: none;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+  }
+  .op-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.55);
+    margin-top: 7px;
+    font-size: 0.8rem;
+  }
+  .op-history-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.79rem;
+  }
+  .op-history-table th, .op-history-table td {
+    padding: 7px 9px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .op-history-table th { color: #94a3b8; font-weight: 600; font-size: 0.74rem; }
+</style>
 
-                    <div style="display: flex; flex-direction: column; gap: 8px;">
-                        <div style="position: relative;">
-                            <input type="text" id="iccid" name="iccid" placeholder="ICCID numarası girin veya aşağıdan seçin" required oninput="updateSingleIccidMeta()" style="padding-right: 34px; font-family: var(--font-mono, monospace);">
-                            <button type="button" id="btn-clear-iccid" onclick="clearSingleIccid()" title="Temizle" style="display: none; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 4px 6px; font-size: 0.9rem;">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </div>
-
-                        <select id="iccid-select" onchange="selectICCID(this.value)" title="Temiz ICCID'ler" style="width: 100%;">
-                            <option value="">Listeden temiz ICCID seçiniz ({{ (test_lines or [])|length }} adet)...</option>
-                            {% if test_lines %}
-                                {% for line in test_lines %}
-                                <option value="{{ line.iccid }}" data-pospre="{{ line.pos_pre or '-' }}" data-msisdn="{{ line.msisdn }}" data-owner="{{ line.owner or '' }}">
-                                    [{{ line.owner }}] {{ line.msisdn }} — {{ line.iccid }} ({{ line.pos_pre or '-' }})
-                                </option>
-                                {% endfor %}
-                            {% elif iccid_list %}
-                                {% for iccid_item in iccid_list %}
-                                <option value="{{ iccid_item }}">{{ iccid_item }}</option>
-                                {% endfor %}
-                            {% endif %}
-                        </select>
-
-                        <div id="single-iccid-meta" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 6px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); font-size: 0.8rem; color: var(--text-muted);"></div>
-                    </div>
-                </div>
-
-                <!-- Şebeke & Servis Seçenekleri -->
-                <div class="form-group">
-                    <label><i class="fas fa-signal"></i> Şebeke Seçenekleri (2G / 3G / 4.5G / 5G)</label>
-                    <div class="pref-chip-group" id="network-chip-group">
-                        <label class="pref-chip active" id="chip-gsm">
-                            <input type="checkbox" id="opt-gsm" checked onchange="onNetworkChange('gsm')">
-                            <i class="fas fa-broadcast-tower"></i>
-                            <span>2G</span>
-                        </label>
-                        <label class="pref-chip active" id="chip-wcdma">
-                            <input type="checkbox" id="opt-wcdma" checked onchange="onNetworkChange('wcdma')">
-                            <i class="fas fa-signal"></i>
-                            <span>3G</span>
-                        </label>
-                        <label class="pref-chip active" id="chip-lte">
-                            <input type="checkbox" id="opt-lte" checked onchange="onNetworkChange('lte')">
-                            <i class="fas fa-bolt"></i>
-                            <span>4.5G</span>
-                        </label>
-                        <label class="pref-chip" id="chip-nr">
-                            <input type="checkbox" id="opt-nr" onchange="onNetworkChange('nr')">
-                            <i class="fas fa-tachometer-alt"></i>
-                            <span>5G</span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label><i class="fas fa-phone-volume"></i> Ses Servis Seçenekleri (VoLTE / VoWifi)</label>
-                    <div class="pref-chip-group" id="voice-chip-group">
-                        <label class="pref-chip active" id="chip-volte">
-                            <input type="checkbox" id="opt-volte" checked onchange="onVoiceChange('volte')">
-                            <i class="fas fa-phone-alt"></i>
-                            <span>VoLTE</span>
-                        </label>
-                        <label class="pref-chip active" id="chip-vowifi">
-                            <input type="checkbox" id="opt-vowifi" checked onchange="onVoiceChange('vowifi')">
-                            <i class="fas fa-wifi"></i>
-                            <span>VoWifi</span>
-                        </label>
-                    </div>
-                    <small class="text-muted" style="display: block; margin-top: 8px; font-size: 0.82rem;">
-                        <i class="fas fa-info-circle"></i> <strong>Otomatik Bağımlılık:</strong> 4.5G seçildiğinde 2G ve 3G; 5G seçildiğinde 2G, 3G, 4.5G ve VoLTE; VoLTE veya VoWifi seçildiğinde ise 4.5G (2G ve 3G ile birlikte) otomatik olarak seçilir.
-                    </small>
-                </div>
-
-                <div class="form-actions" style="display: flex; gap: 10px; align-items: center;">
-                    <button type="button" class="btn btn-primary btn-lg" id="btn-start" onclick="startActivation()">
-                        <i class="fas fa-play-circle"></i> Aktivasyonu Başlat
-                    </button>
-                    <button type="button" class="btn btn-danger btn-lg" id="btn-stop" onclick="stopActivation()" style="display: none; background: #ef4444; color: #fff; border: none;">
-                        <i class="fas fa-stop-circle"></i> Durdur
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-lg" id="btn-snap" onclick="takeSnapshot()" style="display: none;">
-                        <i class="fas fa-camera"></i> Ekran Görüntüsü Al
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Sağ Kısım: Temiz ICCID Listesi ve Çoklu Seçim Paneli -->
-    <div class="card multi-iccid-card">
-        <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
-            <h3><i class="fas fa-layer-group"></i> Temiz ICCID Havuzu</h3>
-            <span class="badge badge-info" id="multi-pool-count">0 Temiz Hat</span>
-        </div>
-        <div class="card-body" style="display: flex; flex-direction: column; gap: 12px; padding: 16px;">
-            <!-- Filtreler & Hızlı Seçimler -->
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <select id="pool-pospre-filter" onchange="renderPoolList()" style="flex: 1; min-width: 130px; font-size: 12.5px; padding: 6px 10px;">
-                    <option value="all">Tip: Tümü</option>
-                    <option value="Pos">Sadece Pos</option>
-                    <option value="Pre">Sadece Pre</option>
-                </select>
-                <select id="pool-owner-filter" onchange="renderPoolList()" style="flex: 1; min-width: 130px; font-size: 12.5px; padding: 6px 10px;">
-                    <option value="all">Kullanıcı: Tümü</option>
-                    {% if test_lines %}
-                        {% set owners = [] %}
-                        {% for line in test_lines %}
-                            {% if line.owner and line.owner not in owners %}
-                                {% set _ = owners.append(line.owner) %}
-                                <option value="{{ line.owner }}">{{ line.owner }}</option>
-                            {% endif %}
-                        {% endfor %}
-                    {% endif %}
-                </select>
-            </div>
-
-            <!-- Arama & Seçim Butonları -->
-            <div style="display: flex; gap: 6px; align-items: center;">
-                <input type="text" id="pool-search-input" oninput="renderPoolList()" placeholder="MSISDN veya ICCID ara..." style="font-size: 12px; padding: 6px 10px; height: 32px;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="toggleSelectAllPool(true)" title="Filtrelenenlerin tümünü seç" style="white-space: nowrap; font-size: 11.5px; padding: 4px 8px;">Tümünü Seç</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSelectAllPool(false)" title="Seçimleri kaldır" style="white-space: nowrap; font-size: 11.5px; padding: 4px 8px;">Temizle</button>
-            </div>
-
-            <!-- ICCID Listesi (Kaydırılabilir) -->
-            <div id="pool-list-container" style="max-height: 400px; overflow-y: auto; border: 1px solid var(--surface-border); border-radius: var(--radius-sm); padding: 6px; display: flex; flex-direction: column; gap: 6px; background: var(--bg);">
-                <!-- Dinamik JavaScript ile doldurulur -->
-            </div>
-
-            <!-- Çoklu Başlat Butonu -->
-            <div style="border-top: 1px solid var(--surface-border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
-                    <span style="color: var(--text-muted);">Seçilen Hat Sayısı:</span>
-                    <strong id="pool-selected-count" style="color: var(--primary); font-size: 14px;">0</strong>
-                </div>
-                <button type="button" class="btn btn-primary" id="btn-start-multi" onclick="startMultiActivation()" disabled style="width: 100%; justify-content: center; font-weight: 600;">
-                    <i class="fas fa-play-circle"></i> <span id="btn-start-multi-label">Seçilenleri Sırayla Aktive Et (0)</span>
-                </button>
-                <small class="text-muted" style="font-size: 11px; text-align: center;">
-                    <i class="fas fa-magic"></i> Her hat için <strong>MernsDB'den otomatik yeni TCKN & Doğum Tarihi</strong> çekilir.
-                </small>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Status Section (hidden initially) -->
-<div class="card status-card" id="status-section" style="display: none;">
+<div class="op-grid">
+  <!-- SOL KART: AKTİVASYON AYARLARI -->
+  <div class="card form-card">
     <div class="card-header">
-        <h3><i class="fas fa-tasks"></i> Aktivasyon Durumu</h3>
-        <span class="status-badge" id="status-badge">Beklemede</span>
+      <h3><i class="fas fa-satellite-dish" style="color: var(--primary);"></i> Aktivasyon Ayarları</h3>
     </div>
     <div class="card-body">
-        <!-- Progress Bar -->
-        <div class="progress-container">
-            <div class="progress-bar">
-                <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
-            </div>
-            <span class="progress-text" id="progress-text">%0</span>
+      <form id="opera-form" autocomplete="off" onsubmit="return false;">
+        <!-- Opera Kullanıcısı -->
+        <div class="form-group">
+          <label for="opera-user"><i class="fas fa-user-shield"></i> Opera Kullanıcısı</label>
+          <select id="opera-user" name="opera_user">
+            {% if opera_users %}
+              {% for u_key, u_data in opera_users.items() %}
+              <option value="{{ u_data.username }}" {% if u_data.username == default_opera_user %}selected{% endif %}>
+                {{ u_data.label }}
+              </option>
+              {% endfor %}
+            {% else %}
+              <option value="61044774" selected>61044774 (Varsayılan)</option>
+              <option value="CC51">CC51</option>
+            {% endif %}
+          </select>
         </div>
 
-        <!-- Status Message -->
-        <div class="status-message" id="status-message">
-            <i class="fas fa-spinner fa-spin"></i>
-            <span>İşlem başlatılıyor...</span>
+        <!-- Otomatik MernsDB Anahtarı -->
+        <div class="op-toggle-box">
+          <div class="op-toggle-label">
+            <strong><i class="fas fa-magic" style="color:#00d4ff; margin-right:5px;"></i>Otomatik MernsDB (Önerilen)</strong>
+            <small>Her hat için MernsDB'den taze TCKN ve Doğum Tarihi otomatik çekilir.</small>
+          </div>
+          <label class="op-switch">
+            <input type="checkbox" id="opt-auto-merns" checked onchange="onAutoMernsToggle()">
+            <span class="op-slider"></span>
+          </label>
         </div>
 
-        <!-- Error Screenshot Container (hidden unless error occurs) -->
-        <div id="error-screenshot-box" style="display: none; margin-bottom: 16px; border: 1.5px solid rgba(239, 68, 68, 0.45); border-radius: 12px; overflow: hidden; background: rgba(239, 68, 68, 0.06);">
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid rgba(239, 68, 68, 0.25); font-weight: 600; color: #f87171;">
-                <span><i class="fas fa-camera"></i> Hata Anı Ekran Görüntüsü</span>
-                <a id="error-screenshot-link" href="#" target="_blank" class="btn btn-secondary btn-sm" style="font-size: 0.8rem; padding: 4px 10px;">
-                    <i class="fas fa-external-link-alt"></i> Tam Boyut Aç
-                </a>
+        <!-- Manuel TCKN / DT (Sadece Otomatik MernsDB kapatılırsa görünür) -->
+        <div id="manual-merns-box" style="display: none; padding: 10px 12px; border-radius: 9px; border: 1px dashed rgba(255,255,255,0.14); margin-bottom: 14px;">
+          <div class="form-group" style="margin-bottom: 10px;">
+            <label for="tckn"><i class="fas fa-id-card"></i> TCKN (Manuel)</label>
+            <div class="input-with-action">
+              <input type="text" id="tckn" name="op_tckn_nofill" autocomplete="off" placeholder="11 haneli TC Kimlik No" maxlength="11">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-fetch-merns" onclick="fetchMerns()">
+                <i class="fas fa-download"></i> MernsDB'den Çek
+              </button>
             </div>
-            <div style="padding: 12px; text-align: center;">
-                <a id="error-screenshot-img-link" href="#" target="_blank" title="Tam boyutta görmek için tıklayın">
-                    <img id="error-screenshot-img" src="" alt="Hata Anı Ekran Görüntüsü" style="max-width: 100%; max-height: 480px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.25); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); cursor: zoom-in;">
-                </a>
-            </div>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="dogum_tarihi"><i class="fas fa-calendar-alt"></i> Doğum Tarihi</label>
+            <input type="text" id="dogum_tarihi" name="op_dt_nofill" autocomplete="off" placeholder="GG/AA/YYYY" maxlength="10">
+          </div>
         </div>
 
-        <!-- Log Output -->
-        <div class="log-output" id="log-output">
-            <div class="log-header">
-                <span><i class="fas fa-terminal"></i> İşlem Günlüğü</span>
-                <button class="btn btn-ghost btn-sm" onclick="clearLog()">
-                    <i class="fas fa-eraser"></i> Temizle
-                </button>
-            </div>
-            <div class="log-content" id="log-content"></div>
+        <!-- Tek Tıkla Şebeke Profilleri -->
+        <div class="form-group">
+          <label><i class="fas fa-sliders-h"></i> Hızlı Profil Seçimi</label>
+          <div class="op-presets">
+            <button type="button" class="op-preset-btn active" id="preset-45g" onclick="applyNetworkPreset('45g')">
+              <i class="fas fa-bolt"></i> 4.5G Standart
+            </button>
+            <button type="button" class="op-preset-btn" id="preset-5g" onclick="applyNetworkPreset('5g')">
+              <i class="fas fa-tachometer-alt"></i> 5G Full
+            </button>
+            <button type="button" class="op-preset-btn" id="preset-3g" onclick="applyNetworkPreset('3g')">
+              <i class="fas fa-signal"></i> Sadece 3G
+            </button>
+            <button type="button" class="op-preset-btn" id="preset-2g" onclick="applyNetworkPreset('2g')">
+              <i class="fas fa-broadcast-tower"></i> Sadece 2G
+            </button>
+          </div>
         </div>
+
+        <!-- İnce Ayar Şebeke & Ses Chip'leri -->
+        <div class="form-group">
+          <label><i class="fas fa-signal"></i> Şebeke & Ses İnce Ayarı</label>
+          <div class="pref-chip-group" id="network-chip-group" style="margin-bottom: 8px;">
+            <label class="pref-chip active" id="chip-gsm">
+              <input type="checkbox" id="opt-gsm" checked onchange="onNetworkChange('gsm')">
+              <i class="fas fa-broadcast-tower"></i><span>2G</span>
+            </label>
+            <label class="pref-chip active" id="chip-wcdma">
+              <input type="checkbox" id="opt-wcdma" checked onchange="onNetworkChange('wcdma')">
+              <i class="fas fa-signal"></i><span>3G</span>
+            </label>
+            <label class="pref-chip active" id="chip-lte">
+              <input type="checkbox" id="opt-lte" checked onchange="onNetworkChange('lte')">
+              <i class="fas fa-bolt"></i><span>4.5G</span>
+            </label>
+            <label class="pref-chip" id="chip-nr">
+              <input type="checkbox" id="opt-nr" onchange="onNetworkChange('nr')">
+              <i class="fas fa-tachometer-alt"></i><span>5G</span>
+            </label>
+            <label class="pref-chip active" id="chip-volte">
+              <input type="checkbox" id="opt-volte" checked onchange="onVoiceChange('volte')">
+              <i class="fas fa-phone-alt"></i><span>VoLTE</span>
+            </label>
+            <label class="pref-chip active" id="chip-vowifi">
+              <input type="checkbox" id="opt-vowifi" checked onchange="onVoiceChange('vowifi')">
+              <i class="fas fa-wifi"></i><span>VoWifi</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Seçili Hat Özeti + Başlat Butonları -->
+        <div style="padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 10px;">
+          <div id="selected-summary-line" style="font-size: 0.82rem; color: #94a3b8;">
+            Sağdaki havuzdan 1 veya daha fazla temiz hat seçin.
+          </div>
+          <div class="form-actions" style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-lg" id="btn-start-unified" onclick="startUnifiedActivation()" disabled style="flex: 1; justify-content: center;">
+              <i class="fas fa-play-circle"></i> <span id="btn-start-unified-label">Aktivasyonu Başlat (0)</span>
+            </button>
+            <button type="button" class="btn btn-danger btn-lg" id="btn-stop" onclick="stopActivation()" style="display: none; background: #ef4444; color: #fff; border: none;">
+              <i class="fas fa-stop-circle"></i> Durdur
+            </button>
+            <button type="button" class="btn btn-secondary btn-lg" id="btn-snap" onclick="takeSnapshot()" style="display: none;">
+              <i class="fas fa-camera"></i> Ekran Görüntüsü
+            </button>
+          </div>
+        </div>
+      </form>
     </div>
+  </div>
+
+  <!-- SAĞ KART: BİRLEŞİK TEMİZ ICCID HAVUZU -->
+  <div class="card multi-iccid-card">
+    <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
+      <h3><i class="fas fa-layer-group" style="color: var(--primary);"></i> Temiz Hat Havuzu</h3>
+      <span class="badge badge-info" id="multi-pool-count">0 Temiz Hat</span>
+    </div>
+    <div class="card-body" style="display: flex; flex-direction: column; gap: 10px; padding: 14px;">
+      <!-- Pos/Pre + Kullanıcı Filtreleri -->
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <select id="pool-pospre-filter" onchange="renderPoolList()" style="flex: 1; min-width: 120px; font-size: 12.5px; padding: 6px 10px;">
+          <option value="all">Tip: Tümü</option>
+          <option value="Pos" selected>Faturalı (Pos)</option>
+          <option value="Pre">Faturasız (Pre)</option>
+        </select>
+        <select id="pool-owner-filter" onchange="renderPoolList()" style="flex: 1; min-width: 130px; font-size: 12.5px; padding: 6px 10px;">
+          <option value="all">Kullanıcı: Tümü</option>
+          {% if test_lines %}
+            {% set owners = [] %}
+            {% for line in test_lines %}
+              {% if line.owner and line.owner not in owners %}
+                {% set _ = owners.append(line.owner) %}
+                <option value="{{ line.owner }}">{{ line.owner }}</option>
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+        </select>
+      </div>
+
+      <!-- Arama & Hızlı Seçim -->
+      <div style="display: flex; gap: 6px; align-items: center;">
+        <input type="search" id="pool-search-input" name="op_pool_search_nofill" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" oninput="renderPoolList()" placeholder="MSISDN veya ICCID ara..." style="flex:1; font-size: 12.5px; padding: 6px 10px; height: 34px;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="toggleSelectAllPool(true)" style="white-space: nowrap; font-size: 11.5px; padding: 5px 9px;">Tümünü Seç</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSelectAllPool(false)" style="white-space: nowrap; font-size: 11.5px; padding: 5px 9px;">Temizle</button>
+      </div>
+
+      <!-- Hat Listesi -->
+      <div id="pool-list-container" style="max-height: 330px; overflow-y: auto; border: 1px solid var(--surface-border); border-radius: var(--radius-sm); padding: 6px; display: flex; flex-direction: column; gap: 5px; background: var(--bg);"></div>
+
+      <!-- Manuel ICCID Ekleme (Havuzda olmayan özel ICCID için) -->
+      <div style="display: flex; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.07);">
+        <input type="text" id="manual-iccid-input" name="op_manual_iccid_nofill" autocomplete="off" placeholder="Listede olmayan 19-20 haneli ICCID ekle..." maxlength="20" style="flex:1; font-size: 12px; font-family: monospace; height: 33px; padding: 4px 10px;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); addManualIccidToPool(); }">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="addManualIccidToPool()" style="white-space: nowrap;">
+          <i class="fas fa-plus"></i> Ekle
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- DURUM & 7 ADIMLI STEPPER KARTI -->
+<div class="card status-card" id="status-section" style="display: none; margin-top: 14px;">
+  <div class="card-header">
+    <h3><i class="fas fa-tasks" style="color: var(--primary);"></i> Aktivasyon Durumu</h3>
+    <span class="status-badge" id="status-badge">Beklemede</span>
+  </div>
+  <div class="card-body">
+    <!-- 7 Adımlı Opera Stepper -->
+    <div class="op-stepper" id="op-stepper">
+      <div class="op-step" data-step="1"><span class="op-step-num">1</span><span>Giriş</span></div>
+      <div class="op-step" data-step="2"><span class="op-step-num">2</span><span>Mernis</span></div>
+      <div class="op-step" data-step="3"><span class="op-step-num">3</span><span>Hat & SIM</span></div>
+      <div class="op-step" data-step="4"><span class="op-step-num">4</span><span>Tarife</span></div>
+      <div class="op-step" data-step="5"><span class="op-step-num">5</span><span>Tercihler</span></div>
+      <div class="op-step" data-step="6"><span class="op-step-num">6</span><span>Sözleşme</span></div>
+      <div class="op-step" data-step="7"><span class="op-step-num">7</span><span>Bitiş</span></div>
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="progress-container">
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+      </div>
+      <span class="progress-text" id="progress-text">%0</span>
+    </div>
+
+    <!-- Status Message -->
+    <div class="status-message" id="status-message">
+      <i class="fas fa-spinner fa-spin"></i>
+      <span>İşlem başlatılıyor...</span>
+    </div>
+
+    <!-- Bitiş Özet Kartı & Devam Aksiyonları -->
+    <div id="completion-summary-box" class="op-summary-box">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <strong style="color:#34d399; font-size:0.88rem;"><i class="fas fa-circle-check"></i> Aktivasyon Özeti & Hızlı Aksiyonlar</strong>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadActivationEvidence()">
+            <i class="fas fa-file-arrow-down"></i> ALM Özeti (.txt)
+          </button>
+          <a href="/mdm-es" class="btn btn-primary btn-sm" style="text-decoration:none;">
+            <i class="fas fa-mobile-alt"></i> MDM/ES Kayıt'a Git
+          </a>
+        </div>
+      </div>
+      <div id="completion-summary-list"></div>
+    </div>
+
+    <!-- Hata / Anlık Ekran Görüntüsü -->
+    <div id="error-screenshot-box" style="display: none; margin-bottom: 14px; border: 1.5px solid rgba(239, 68, 68, 0.45); border-radius: 12px; overflow: hidden; background: rgba(239, 68, 68, 0.06);">
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 9px 13px; border-bottom: 1px solid rgba(239, 68, 68, 0.25); font-weight: 600; color: #f87171;">
+        <span><i class="fas fa-camera"></i> Ekran Görüntüsü</span>
+        <a id="error-screenshot-link" href="#" target="_blank" class="btn btn-secondary btn-sm" style="font-size: 0.78rem; padding: 4px 10px;">
+          <i class="fas fa-external-link-alt"></i> Tam Boyut Aç
+        </a>
+      </div>
+      <div style="padding: 10px; text-align: center;">
+        <a id="error-screenshot-img-link" href="#" target="_blank">
+          <img id="error-screenshot-img" src="" alt="Ekran Görüntüsü" style="max-width: 100%; max-height: 440px; border-radius: 8px; cursor: zoom-in;">
+        </a>
+      </div>
+    </div>
+
+    <!-- İşlem Günlüğü -->
+    <div class="log-output" id="log-output">
+      <div class="log-header">
+        <span><i class="fas fa-terminal"></i> İşlem Günlüğü</span>
+        <button class="btn btn-ghost btn-sm" onclick="clearLog()">
+          <i class="fas fa-eraser"></i> Temizle
+        </button>
+      </div>
+      <div class="log-content" id="log-content"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SON AKTİVASYONLAR GEÇMİŞİ -->
+<div class="card" style="margin-top: 14px;">
+  <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+    <h3 style="margin:0; font-size:0.95rem;"><i class="fas fa-clock-rotate-left" style="color: var(--primary);"></i> Son Aktivasyonlar</h3>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="clearOperaHistory()" title="Geçmişi temizle">
+      <i class="fas fa-trash"></i> Temizle
+    </button>
+  </div>
+  <div class="card-body" style="padding: 0; overflow-x: auto;">
+    <table class="op-history-table">
+      <thead>
+        <tr>
+          <th>Saat</th>
+          <th>MSISDN</th>
+          <th>Tip</th>
+          <th>TCKN</th>
+          <th>Doğum Tarihi</th>
+          <th>Profil</th>
+          <th>Durum</th>
+          <th>Kopyala</th>
+        </tr>
+      </thead>
+      <tbody id="opera-history-tbody">
+        <tr><td colspan="8" style="text-align:center; color:#64748b; padding:16px;">Henüz aktivasyon kaydı yok.</td></tr>
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<style>
-    .pref-chip-group {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-        margin-top: 6px;
-    }
-    .pref-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 16px;
-        border-radius: 10px;
-        border: 1.5px solid rgba(148, 163, 184, 0.35);
-        background: rgba(148, 163, 184, 0.08);
-        cursor: pointer;
-        user-select: none;
-        font-weight: 600;
-        font-size: 0.92rem;
-        transition: all 0.2s ease;
-    }
-    .pref-chip input[type="checkbox"] {
-        width: 16px;
-        height: 16px;
-        accent-color: #6366f1;
-        cursor: pointer;
-        margin: 0;
-    }
-    .pref-chip:hover {
-        border-color: #6366f1;
-        transform: translateY(-1px);
-    }
-    .pref-chip.active {
-        border-color: #6366f1;
-        background: rgba(99, 102, 241, 0.16);
-        color: #818cf8;
-        box-shadow: 0 2px 10px rgba(99, 102, 241, 0.18);
-    }
-    body.theme-corporate .pref-chip.active {
-        border-color: #0066cc;
-        background: rgba(0, 102, 204, 0.12);
-        color: #0052a3;
-        box-shadow: 0 2px 8px rgba(0, 102, 204, 0.15);
-    }
-    .pool-line-card {
-        user-select: none;
-    }
-    .pool-line-card:hover {
-        border-color: var(--primary) !important;
-        transform: translateY(-1px);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-    }
-</style>
 <script>
-    let pollTimer = null;
-    let logOffset = 0;
-    let currentTaskId = null;
-    let rawCleanLines = {{ (test_lines or []) | tojson }};
-    let selectedPoolIccids = new Set();
+  let allPoolLines = {{ (test_lines or []) | tojson }};
+  let selectedPoolIccids = new Set();
+  let activeTaskId = null;
+  let pollInterval = null;
+  let logOffset = 0;
+  let lastSummaryItems = [];
+  let collectedLogs = [];
 
-    function syncChipClass(key) {
-        const cb = document.getElementById('opt-' + key);
-        const chip = document.getElementById('chip-' + key);
-        if (cb && chip) {
-            chip.classList.toggle('active', cb.checked);
-        }
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // ===================== OTOMATİK MERNSDB & ŞEBEKE PROFİLLERİ =====================
+
+  function onAutoMernsToggle() {
+    const isAuto = document.getElementById('opt-auto-merns').checked;
+    document.getElementById('manual-merns-box').style.display = isAuto ? 'none' : 'block';
+  }
+
+  async function fetchMerns() {
+    const btn = document.getElementById('btn-fetch-merns');
+    setLoading(btn, true, 'Çekiliyor...');
+    try {
+      const res = await apiCall('/api/opera/fetch-merns', 'POST');
+      if (res.success && res.data) {
+        document.getElementById('tckn').value = res.data.tckn || '';
+        document.getElementById('dogum_tarihi').value = res.data.dt || '';
+        showToast(`MernsDB: ${res.data.ad || ''} ${res.data.soyad || ''} (${res.data.tckn})`, 'success');
+      } else {
+        showToast(res.error || 'MernsDB verisi çekilemedi.', 'error');
+      }
+    } catch (e) {
+      showToast('MernsDB hatası: ' + e.message, 'error');
+    } finally {
+      setLoading(btn, false);
     }
+  }
 
-    function syncAllChips() {
-        ['gsm', 'wcdma', 'lte', 'nr', 'volte', 'vowifi'].forEach(syncChipClass);
-    }
-
-    function onNetworkChange(selectedKey) {
-        const order = ['gsm', 'wcdma', 'lte', 'nr'];
-        const idx = order.indexOf(selectedKey);
-        const clickedCb = document.getElementById('opt-' + selectedKey);
-        if (!clickedCb || idx === -1) return;
-
-        if (clickedCb.checked) {
-            // Seçilen nesil ve altındaki tüm nesilleri otomatik seç (Örn: 4.5G -> 2G, 3G, 4.5G)
-            for (let i = 0; i <= idx; i++) {
-                document.getElementById('opt-' + order[i]).checked = true;
-            }
-            // 5G seçildiğinde VoLTE otomatik seçilir
-            if (selectedKey === 'nr') {
-                document.getElementById('opt-volte').checked = true;
-            }
-        } else {
-            // Kaldırılan neslin üstündeki nesilleri de otomatik kaldır (Örn: 4.5G kaldırılırsa 5G, VoLTE ve VoWifi de kalkar)
-            for (let i = idx; i < order.length; i++) {
-                document.getElementById('opt-' + order[i]).checked = false;
-            }
-            if (!document.getElementById('opt-lte').checked) {
-                document.getElementById('opt-volte').checked = false;
-                document.getElementById('opt-vowifi').checked = false;
-            }
-        }
-        syncAllChips();
-    }
-
-    function onVoiceChange(key) {
-        const cb = document.getElementById('opt-' + key);
-        if ((key === 'volte' || key === 'vowifi') && cb) {
-            if (cb.checked) {
-                // VoLTE veya VoWifi seçildiğinde minimum 4.5G (ve dolayısıyla 2G, 3G) otomatik seçilir
-                document.getElementById('opt-gsm').checked = true;
-                document.getElementById('opt-wcdma').checked = true;
-                document.getElementById('opt-lte').checked = true;
-            } else if (key === 'volte') {
-                // VoLTE kaldırılırsa 5G de kaldırılır
-                document.getElementById('opt-nr').checked = false;
-            }
-        }
-        syncAllChips();
-    }
-
-    function selectICCID(value) {
-        if (value) document.getElementById('iccid').value = value;
-        updateSingleIccidMeta();
-    }
-
-    function clearSingleIccid() {
-        const input = document.getElementById('iccid');
-        const sel = document.getElementById('iccid-select');
-        if (input) input.value = '';
-        if (sel) sel.value = '';
-        updateSingleIccidMeta();
-    }
-
-    function updateSingleIccidMeta() {
-        const input = document.getElementById('iccid');
-        const clearBtn = document.getElementById('btn-clear-iccid');
-        const metaBox = document.getElementById('single-iccid-meta');
-        const val = (input?.value || '').trim();
-
-        if (clearBtn) clearBtn.style.display = val ? 'inline-flex' : 'none';
-        if (!metaBox) return;
-
-        const match = allIccidOptions.find(i => i.value === val) || rawCleanLines.find(l => l.iccid === val);
-        if (!val || !match) {
-            metaBox.style.display = 'none';
-            metaBox.innerHTML = '';
-            return;
-        }
-        const msisdn = match.msisdn || '-';
-        const pospre = match.pospre || match.pos_pre || '-';
-        const owner = match.owner || '';
-        const isPos = String(pospre).toLowerCase() === 'pos';
-        const badgeStyle = isPos
-            ? 'background: rgba(59, 130, 246, 0.16); color: #3b82f6;'
-            : 'background: rgba(16, 185, 129, 0.16); color: #10b981;';
-        metaBox.innerHTML = `
-            <i class="fas fa-check-circle" style="color: #10b981;"></i>
-            <strong style="color: var(--text); font-family: var(--font-mono, monospace);">${escapeHtml(msisdn)}</strong>
-            <span style="padding: 1px 7px; border-radius: 4px; font-weight: 600; ${badgeStyle}">${escapeHtml(pospre)}</span>
-            ${owner ? `<span>· ${escapeHtml(owner)}</span>` : ''}
-        `;
-        metaBox.style.display = 'flex';
-    }
-
-    function usePoolLineInSingle(iccidVal) {
-        const line = rawCleanLines.find(l => l.iccid === iccidVal);
-        const pospre = line?.pos_pre || 'all';
-        filterIccidSelect(pospre === 'Pos' || pospre === 'Pre' ? pospre : 'all');
-        const input = document.getElementById('iccid');
-        const sel = document.getElementById('iccid-select');
-        if (input) input.value = iccidVal;
-        if (sel) sel.value = iccidVal;
-        updateSingleIccidMeta();
-        showToast(`${line?.msisdn || iccidVal} tekli aktivasyon formuna aktarıldı.`, 'info');
-    }
-
-    let allIccidOptions = [];
-    function initIccidOptions() {
-        const sel = document.getElementById('iccid-select');
-        if (!sel) return;
-        allIccidOptions = Array.from(sel.querySelectorAll('option[value]:not([value=""])')).map(opt => ({
-            value: opt.value,
-            text: opt.textContent.trim(),
-            pospre: opt.getAttribute('data-pospre') || '-',
-            msisdn: opt.getAttribute('data-msisdn') || '',
-            owner: opt.getAttribute('data-owner') || ''
-        }));
-        const savedPosPre = localStorage.getItem('opera_pospre_filter') || 'Pos';
-        filterIccidSelect(savedPosPre);
-        updateSingleIccidMeta();
-    }
-
-    function filterIccidSelect(pospre) {
-        localStorage.setItem('opera_pospre_filter', pospre);
-        document.querySelectorAll('#pospre-chip-group .pref-chip').forEach(btn => {
-            btn.classList.toggle('active', btn.getAttribute('data-pospre') === pospre);
-        });
-        const sel = document.getElementById('iccid-select');
-        if (!sel) return;
-        const currentVal = document.getElementById('iccid').value.trim();
-
-        // İlk boş option'ı koru
-        const placeholderText = pospre === 'all' 
-            ? 'temiz ICCID' 
-            : (pospre === 'Pos' ? 'temiz POS (Faturalı) ICCID' : 'temiz PRE (Faturasız) ICCID');
-        
-        sel.innerHTML = '';
-        const defaultOpt = document.createElement('option');
-        defaultOpt.value = '';
-        sel.appendChild(defaultOpt);
-
-        const filtered = allIccidOptions.filter(item => {
-            if (pospre === 'all') return true;
-            return item.pospre === pospre;
-        });
-
-        defaultOpt.textContent = `Listeden ${placeholderText} seçiniz (${filtered.length} adet)...`;
-        const countBadge = document.getElementById('single-iccid-count');
-        if (countBadge) countBadge.textContent = `${filtered.length} uygun hat`;
-
-        filtered.forEach(item => {
-            const opt = document.createElement('option');
-            opt.value = item.value;
-            opt.textContent = item.text;
-            opt.setAttribute('data-pospre', item.pospre);
-            opt.setAttribute('data-msisdn', item.msisdn);
-            opt.setAttribute('data-owner', item.owner);
-            sel.appendChild(opt);
-        });
-
-        // Seçili ICCID filtrelenenler arasında yoksa input'u temizle
-        if (currentVal && !filtered.some(i => i.value === currentVal)) {
-            document.getElementById('iccid').value = '';
-        }
-        updateSingleIccidMeta();
-    }
-
-    function getFilteredPoolLines() {
-        const pospre = document.getElementById('pool-pospre-filter')?.value || 'all';
-        const owner = document.getElementById('pool-owner-filter')?.value || 'all';
-        const q = (document.getElementById('pool-search-input')?.value || '').trim().toLowerCase();
-
-        return rawCleanLines.filter(line => {
-            if (pospre !== 'all' && (line.pos_pre || '').toLowerCase() !== pospre.toLowerCase()) return false;
-            if (owner !== 'all' && line.owner !== owner) return false;
-            if (q) {
-                const m = (line.msisdn || '').toLowerCase();
-                const ic = (line.iccid || '').toLowerCase();
-                if (!m.includes(q) && !ic.includes(q)) return false;
-            }
-            return true;
-        });
-    }
-
-    function renderPoolList() {
-        const container = document.getElementById('pool-list-container');
-        if (!container) return;
-
-        const countBadge = document.getElementById('multi-pool-count');
-        if (countBadge) countBadge.textContent = `${rawCleanLines.length} Temiz Hat`;
-
-        const filtered = getFilteredPoolLines();
-
-        if (filtered.length === 0) {
-            container.innerHTML = `
-                <div style="text-align: center; color: var(--text-muted); padding: 24px 10px; font-size: 12.5px;">
-                    <i class="fas fa-inbox" style="font-size: 24px; margin-bottom: 6px; display: block; opacity: 0.5;"></i>
-                    Filtreye uygun temiz hat bulunamadı.
-                </div>
-            `;
-            updatePoolSelectionUI();
-            return;
-        }
-
-        let html = '';
-        filtered.forEach(line => {
-            const isChecked = selectedPoolIccids.has(line.iccid);
-            const isPos = (line.pos_pre || '').toLowerCase() === 'pos';
-            const typeBadge = isPos 
-                ? `<span style="font-size: 10.5px; padding: 2px 6px; border-radius: 4px; font-weight: 600; background: rgba(59, 130, 246, 0.15); color: #3b82f6;">Pos (Faturalı)</span>`
-                : `<span style="font-size: 10.5px; padding: 2px 6px; border-radius: 4px; font-weight: 600; background: rgba(16, 185, 129, 0.15); color: #10b981;">Pre (Faturasız)</span>`;
-            const ownerBadge = line.owner ? `<span style="font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(148, 163, 184, 0.18); color: var(--text-muted);">${escapeHtml(line.owner)}</span>` : '';
-
-            html += `
-                <div class="pool-line-card" onclick="togglePoolItem('${escapeHtml(line.iccid)}', event)" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 1.5px solid ${isChecked ? 'var(--primary)' : 'var(--surface-border)'}; background: ${isChecked ? 'rgba(99, 102, 241, 0.10)' : 'var(--surface)'}; cursor: pointer; transition: all 0.15s ease;">
-                    <input type="checkbox" ${isChecked ? 'checked' : ''} onclick="event.stopPropagation(); togglePoolItem('${escapeHtml(line.iccid)}', event);" style="accent-color: var(--primary); width: 16px; height: 16px; cursor: pointer; flex-shrink: 0;">
-                    <div style="flex: 1; min-width: 0;">
-                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                            <strong style="font-size: 13px; font-family: var(--font-mono, monospace); color: var(--text);">${escapeHtml(line.msisdn || '-')}</strong>
-                            ${typeBadge}
-                            ${ownerBadge}
-                        </div>
-                        <div style="font-size: 11px; font-family: var(--font-mono, monospace); color: var(--text-muted); margin-top: 2px; letter-spacing: 0.3px;">
-                            ${escapeHtml(line.iccid)}
-                        </div>
-                    </div>
-                    <button type="button" onclick="event.stopPropagation(); usePoolLineInSingle('${escapeHtml(line.iccid)}')" title="Tekli aktivasyon formuna aktar" style="background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.25); color: var(--primary); border-radius: 6px; padding: 5px 8px; cursor: pointer; font-size: 11px; flex-shrink: 0;">
-                        <i class="fas fa-arrow-left"></i>
-                    </button>
-                </div>
-            `;
-        });
-
-        container.innerHTML = html;
-        updatePoolSelectionUI();
-    }
-
-    function togglePoolItem(iccid, ev) {
-        if (selectedPoolIccids.has(iccid)) {
-            selectedPoolIccids.delete(iccid);
-        } else {
-            selectedPoolIccids.add(iccid);
-        }
-        renderPoolList();
-    }
-
-    function toggleSelectAllPool(selectState) {
-        const filtered = getFilteredPoolLines();
-        if (selectState) {
-            filtered.forEach(l => selectedPoolIccids.add(l.iccid));
-        } else {
-            filtered.forEach(l => selectedPoolIccids.delete(l.iccid));
-        }
-        renderPoolList();
-    }
-
-    function updatePoolSelectionUI() {
-        const count = selectedPoolIccids.size;
-        const countElem = document.getElementById('pool-selected-count');
-        if (countElem) countElem.textContent = count;
-
-        const btn = document.getElementById('btn-start-multi');
-        const label = document.getElementById('btn-start-multi-label');
-        if (btn && label) {
-            btn.disabled = (count === 0);
-            label.textContent = `Seçilenleri Sırayla Aktive Et (${count})`;
-        }
-    }
-
-    async function startMultiActivation() {
-        if (selectedPoolIccids.size === 0) {
-            showToast('Lütfen listeden en az bir hat seçiniz.', 'warning');
-            return;
-        }
-
-        const selectedLines = rawCleanLines.filter(l => selectedPoolIccids.has(l.iccid));
-        if (selectedLines.length === 0) {
-            showToast('Seçilen hatlar havuzda bulunamadı.', 'error');
-            return;
-        }
-
-        if (!confirm(`${selectedLines.length} adet hat için sırayla aktivasyon başlatılacaktır.\n\nHer hat için MernsDB'den otomatik olarak yeni bir müşteri (TCKN ve Doğum Tarihi) çekilecektir.\n\nOnaylıyor musunuz?`)) {
-            return;
-        }
-
-        const options = {
-            gsm: document.getElementById('opt-gsm').checked,
-            wcdma: document.getElementById('opt-wcdma').checked,
-            lte: document.getElementById('opt-lte').checked,
-            nr: document.getElementById('opt-nr').checked,
-            volte: document.getElementById('opt-volte').checked,
-            vowifi: document.getElementById('opt-vowifi').checked,
-        };
-
-        const btn = document.getElementById('btn-start-multi');
-        const btnSingle = document.getElementById('btn-start');
-        setLoading(btn, true, 'Başlatılıyor...');
-        if (btnSingle) btnSingle.disabled = true;
-
-        const section = document.getElementById('status-section');
-        section.style.display = 'block';
-        section.scrollIntoView({ behavior: 'smooth' });
-        clearLog();
-        document.getElementById('error-screenshot-box').style.display = 'none';
-        document.getElementById('error-screenshot-img').src = '';
-        logOffset = 0;
-        updateStatus('running', `${selectedLines.length} hat için çoklu aktivasyon isteği gönderiliyor...`, 0);
-
-        const operaUser = document.getElementById('opera-user')?.value || '61044774';
-        const res = await apiCall('/api/opera/start-multi', 'POST', {
-            items: selectedLines,
-            options: options,
-            opera_user: operaUser
-        });
-
-        if (res.success) {
-            const taskId = res.data.task_id;
-            currentTaskId = taskId;
-            document.getElementById('btn-stop').style.display = 'inline-flex';
-            document.getElementById('btn-snap').style.display = 'inline-flex';
-            pollTimer = setInterval(() => pollStatus(taskId), 2000);
-            pollStatus(taskId);
-            showToast(res.message || `${selectedLines.length} hat için aktivasyon başlatıldı.`, 'info');
-        } else {
-            updateStatus('failed', res.error || 'Çoklu aktivasyon başlatılamadı.', 0);
-            showToast(res.error || 'Çoklu aktivasyon başlatılamadı.', 'error');
-            setLoading(btn, false);
-            updatePoolSelectionUI();
-            if (btnSingle) btnSingle.disabled = false;
-            document.getElementById('btn-stop').style.display = 'none';
-            document.getElementById('btn-snap').style.display = 'none';
-        }
-    }
-
-    document.addEventListener('DOMContentLoaded', () => {
-        initIccidOptions();
-        renderPoolList();
+  function syncChipVisuals() {
+    ['gsm', 'wcdma', 'lte', 'nr', 'volte', 'vowifi'].forEach(k => {
+      const cb = document.getElementById('opt-' + k);
+      const chip = document.getElementById('chip-' + k);
+      if (cb && chip) chip.classList.toggle('active', cb.checked);
     });
+  }
 
-    async function fetchMerns() {
-        const btn = document.getElementById('btn-fetch-merns');
-        setLoading(btn, true, 'Çekiliyor...');
-        const res = await apiCall('/api/opera/fetch-merns', 'POST');
-        setLoading(btn, false);
-        if (res.success) {
-            document.getElementById('tckn').value = res.data.tckn || '';
-            document.getElementById('dogum_tarihi').value = res.data.dt || '';
-            const ad = [res.data.ad, res.data.soyad].filter(Boolean).join(' ');
-            showToast('MernsDB: ' + (ad || 'kişi') + ' bilgileri dolduruldu.', 'success');
-        } else {
-            showToast(res.error || 'MernsDB verisi çekilemedi.', 'error');
-        }
+  function setPresetActive(id) {
+    ['45g', '5g', '3g', '2g'].forEach(p => {
+      document.getElementById('preset-' + p)?.classList.toggle('active', p === id);
+    });
+  }
+
+  function applyNetworkPreset(preset) {
+    const set = (id, val) => { const el = document.getElementById('opt-' + id); if (el) el.checked = val; };
+    if (preset === '45g') {
+      set('gsm', true); set('wcdma', true); set('lte', true); set('nr', false); set('volte', true); set('vowifi', true);
+    } else if (preset === '5g') {
+      set('gsm', true); set('wcdma', true); set('lte', true); set('nr', true); set('volte', true); set('vowifi', true);
+    } else if (preset === '3g') {
+      set('gsm', true); set('wcdma', true); set('lte', false); set('nr', false); set('volte', false); set('vowifi', false);
+    } else if (preset === '2g') {
+      set('gsm', true); set('wcdma', false); set('lte', false); set('nr', false); set('volte', false); set('vowifi', false);
+    }
+    setPresetActive(preset);
+    syncChipVisuals();
+  }
+
+  function onNetworkChange(changed) {
+    const gsm = document.getElementById('opt-gsm');
+    const wcdma = document.getElementById('opt-wcdma');
+    const lte = document.getElementById('opt-lte');
+    const nr = document.getElementById('opt-nr');
+    const volte = document.getElementById('opt-volte');
+    const vowifi = document.getElementById('opt-vowifi');
+
+    if (changed === 'nr' && nr.checked) {
+      gsm.checked = wcdma.checked = lte.checked = volte.checked = true;
+    } else if (changed === 'lte') {
+      if (lte.checked) { gsm.checked = wcdma.checked = true; }
+      else { nr.checked = volte.checked = vowifi.checked = false; }
+    } else if (changed === 'wcdma') {
+      if (wcdma.checked) { gsm.checked = true; }
+      else { lte.checked = nr.checked = volte.checked = vowifi.checked = false; }
+    } else if (changed === 'gsm' && !gsm.checked) {
+      wcdma.checked = lte.checked = nr.checked = volte.checked = vowifi.checked = false;
+    }
+    setPresetActive(null);
+    syncChipVisuals();
+  }
+
+  function onVoiceChange(changed) {
+    const gsm = document.getElementById('opt-gsm');
+    const wcdma = document.getElementById('opt-wcdma');
+    const lte = document.getElementById('opt-lte');
+    const nr = document.getElementById('opt-nr');
+    const volte = document.getElementById('opt-volte');
+    const vowifi = document.getElementById('opt-vowifi');
+
+    if ((changed === 'volte' && volte.checked) || (changed === 'vowifi' && vowifi.checked)) {
+      gsm.checked = wcdma.checked = lte.checked = true;
+    } else if (changed === 'volte' && !volte.checked) {
+      nr.checked = false;
+    }
+    setPresetActive(null);
+    syncChipVisuals();
+  }
+
+  function getNetworkOptions() {
+    return {
+      gsm: document.getElementById('opt-gsm').checked,
+      wcdma: document.getElementById('opt-wcdma').checked,
+      lte: document.getElementById('opt-lte').checked,
+      nr: document.getElementById('opt-nr').checked,
+      volte: document.getElementById('opt-volte').checked,
+      vowifi: document.getElementById('opt-vowifi').checked,
+    };
+  }
+
+  // ===================== TEMİZ HAT HAVUZU =====================
+
+  function getFilteredPoolLines() {
+    const pp = document.getElementById('pool-pospre-filter').value;
+    const owner = document.getElementById('pool-owner-filter').value;
+    const q = (document.getElementById('pool-search-input').value || '').trim().toLowerCase();
+    return allPoolLines.filter(line => {
+      if (pp !== 'all' && (line.pos_pre || '-') !== pp) return false;
+      if (owner !== 'all' && (line.owner || '') !== owner) return false;
+      if (q) {
+        const hay = `${line.msisdn || ''} ${line.iccid || ''} ${line.owner || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderPoolList() {
+    const box = document.getElementById('pool-list-container');
+    const filtered = getFilteredPoolLines();
+    document.getElementById('multi-pool-count').textContent = `${filtered.length} Temiz Hat`;
+
+    if (!filtered.length) {
+      box.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:0.8rem;">Filtreye uygun temiz hat bulunamadı.</div>';
+      updateStartButtonUI();
+      return;
     }
 
-    function markError(id, msg) {
-        document.getElementById(id).classList.add('input-error');
-        showToast(msg, 'error');
+    box.innerHTML = filtered.map(line => {
+      const iccid = String(line.iccid || '');
+      const isSel = selectedPoolIccids.has(iccid);
+      const pp = line.pos_pre || '-';
+      const ppStyle = pp === 'Pos'
+        ? 'background:rgba(99,102,241,0.18);color:#a5b4fc;border:1px solid rgba(99,102,241,0.35);'
+        : 'background:rgba(245,158,11,0.18);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);';
+      return `
+        <div class="pool-item ${isSel ? 'selected' : ''}" onclick="togglePoolItem('${esc(iccid)}')">
+          <input type="checkbox" ${isSel ? 'checked' : ''} onclick="event.stopPropagation(); togglePoolItem('${esc(iccid)}')">
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <strong style="font-family:monospace; font-size:0.84rem; color:#f1f5f9;">${esc(line.msisdn || iccid)}</strong>
+              <div style="display:flex; gap:4px; align-items:center;">
+                <span class="badge" style="font-size:0.68rem; padding:1px 6px; ${ppStyle}">${esc(pp)}</span>
+                <span style="font-size:0.7rem; color:#94a3b8;">${esc(line.owner || 'Manuel')}</span>
+              </div>
+            </div>
+            <div style="font-family:monospace; font-size:0.72rem; color:#7dd3fc; opacity:0.85;">${esc(iccid)}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    updateStartButtonUI();
+  }
+
+  function togglePoolItem(iccid) {
+    if (selectedPoolIccids.has(iccid)) selectedPoolIccids.delete(iccid);
+    else selectedPoolIccids.add(iccid);
+    renderPoolList();
+  }
+
+  function toggleSelectAllPool(selectAll) {
+    const filtered = getFilteredPoolLines();
+    filtered.forEach(l => {
+      const ic = String(l.iccid || '');
+      if (selectAll) selectedPoolIccids.add(ic);
+      else selectedPoolIccids.delete(ic);
+    });
+    renderPoolList();
+  }
+
+  function addManualIccidToPool() {
+    const inp = document.getElementById('manual-iccid-input');
+    const val = (inp.value || '').trim();
+    if (!/^\d{19,20}$/.test(val)) {
+      showToast('ICCID 19-20 haneli rakam olmalıdır.', 'error');
+      return;
+    }
+    if (!allPoolLines.some(l => String(l.iccid) === val)) {
+      const pp = document.getElementById('pool-pospre-filter').value;
+      allPoolLines.unshift({
+        iccid: val,
+        msisdn: val,
+        pos_pre: pp === 'Pre' ? 'Pre' : 'Pos',
+        owner: 'Manuel'
+      });
+    }
+    selectedPoolIccids.add(val);
+    inp.value = '';
+    renderPoolList();
+    showToast('Manuel ICCID eklendi ve seçildi.', 'success');
+  }
+
+  function updateStartButtonUI() {
+    const count = selectedPoolIccids.size;
+    const btn = document.getElementById('btn-start-unified');
+    const lbl = document.getElementById('btn-start-unified-label');
+    const sum = document.getElementById('selected-summary-line');
+    const isRunning = Boolean(activeTaskId && pollInterval);
+
+    btn.disabled = count === 0 || isRunning;
+    if (count === 0) {
+      lbl.textContent = 'Aktivasyonu Başlat (0)';
+      sum.innerHTML = 'Sağdaki havuzdan 1 veya daha fazla temiz hat seçin.';
+    } else if (count === 1) {
+      const onlyIccid = [...selectedPoolIccids][0];
+      const item = allPoolLines.find(l => String(l.iccid) === onlyIccid);
+      lbl.textContent = 'Aktivasyonu Başlat (1 Hat)';
+      sum.innerHTML = `Seçili hat: <strong style="color:#00d4ff;">${esc(item ? item.msisdn : onlyIccid)}</strong> (${esc(item ? item.pos_pre : '-')})`;
+    } else {
+      lbl.textContent = `Sırayla Aktive Et (${count} Hat)`;
+      sum.innerHTML = `<strong style="color:#00d4ff;">${count} hat</strong> seçildi — sırayla otomatik MernsDB ile aktive edilecek.`;
+    }
+  }
+
+  // ===================== STEPPER & AKTİVASYON BAŞLATMA =====================
+
+  function updateStepper(progress, status) {
+    // 0-12: Giriş, 13-29: Mernis, 30-54: Hat&SIM, 55-69: Tarife, 70-84: Tercihler, 85-98: Sözleşme, 99-100: Bitiş
+    const thresholds = [5, 15, 30, 55, 70, 85, 100];
+    document.querySelectorAll('#op-stepper .op-step').forEach((el, idx) => {
+      el.classList.remove('active', 'done');
+      if (status === 'completed' || progress >= 100) {
+        el.classList.add('done');
+      } else if (progress >= thresholds[idx]) {
+        const nextTh = thresholds[idx + 1] ?? 101;
+        if (progress >= nextTh) el.classList.add('done');
+        else el.classList.add('active');
+      }
+    });
+  }
+
+  async function startUnifiedActivation() {
+    const selectedList = [...selectedPoolIccids].map(ic => {
+      const found = allPoolLines.find(l => String(l.iccid) === ic);
+      return { iccid: ic, msisdn: found ? found.msisdn : ic, pos_pre: found ? found.pos_pre : 'Pos' };
+    });
+    if (!selectedList.length) {
+      showToast('Lütfen en az bir hat seçin.', 'warning');
+      return;
     }
 
-    async function startActivation() {
-        const tckn = document.getElementById('tckn').value.trim();
-        const dt = document.getElementById('dogum_tarihi').value.trim();
-        const iccid = document.getElementById('iccid').value.trim();
+    const operaUser = document.getElementById('opera-user').value;
+    const options = getNetworkOptions();
+    const isAutoMerns = document.getElementById('opt-auto-merns').checked;
 
-        if (!/^\d{11}$/.test(tckn)) return markError('tckn', 'Geçerli bir TCKN giriniz (11 hane).');
-        if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dt)) return markError('dogum_tarihi', 'Doğum tarihi GG/AA/YYYY formatında olmalı.');
-        if (!/^\d{19,20}$/.test(iccid)) return markError('iccid', 'ICCID 19-20 haneli olmalı.');
+    collectedLogs = [];
+    lastSummaryItems = [];
+    document.getElementById('completion-summary-box').style.display = 'none';
+    document.getElementById('error-screenshot-box').style.display = 'none';
+    document.getElementById('log-content').innerHTML = '';
+    document.getElementById('status-section').style.display = 'block';
+    document.getElementById('status-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    updateStepper(5, 'running');
 
-        const options = {
-            gsm: document.getElementById('opt-gsm').checked,
-            wcdma: document.getElementById('opt-wcdma').checked,
-            lte: document.getElementById('opt-lte').checked,
-            nr: document.getElementById('opt-nr').checked,
-            volte: document.getElementById('opt-volte').checked,
-            vowifi: document.getElementById('opt-vowifi').checked,
-        };
-
-        const btn = document.getElementById('btn-start');
-        const btnMulti = document.getElementById('btn-start-multi');
-        setLoading(btn, true, 'Çalışıyor...');
-        if (btnMulti) btnMulti.disabled = true;
-
-        const section = document.getElementById('status-section');
-        section.style.display = 'block';
-        section.scrollIntoView({ behavior: 'smooth' });
-        clearLog();
-        document.getElementById('error-screenshot-box').style.display = 'none';
-        document.getElementById('error-screenshot-img').src = '';
-        logOffset = 0;
-        updateStatus('running', 'Aktivasyon isteği gönderiliyor...', 0);
-
-        let pos_pre = 'Pos';
-        const iccidSel = document.getElementById('iccid-select');
-        const selectedOpt = iccidSel?.querySelector(`option[value="${iccid}"]`);
-        if (selectedOpt && selectedOpt.dataset.pospre && selectedOpt.dataset.pospre !== '-') {
-            pos_pre = selectedOpt.dataset.pospre;
-        } else {
-            const filterVal = document.getElementById('pospre-filter-select')?.value;
-            if (filterVal && filterVal !== 'all') {
-                pos_pre = filterVal;
-            }
-        }
-
-        const operaUser = document.getElementById('opera-user')?.value || '61044774';
-        const res = await apiCall('/api/opera/start', 'POST', { tckn, dt, iccid, pos_pre, options, opera_user: operaUser });
-        if (res.success) {
-            const taskId = res.data.task_id;
-            currentTaskId = taskId;
-            document.getElementById('btn-stop').style.display = 'inline-flex';
-            document.getElementById('btn-snap').style.display = 'inline-flex';
-            pollTimer = setInterval(() => pollStatus(taskId), 2000);
-            pollStatus(taskId);
-        } else {
-            updateStatus('failed', res.error || 'Aktivasyon başlatılamadı.', 0);
-            showToast(res.error || 'Aktivasyon başlatılamadı.', 'error');
-            setLoading(btn, false);
-            updatePoolSelectionUI();
-            document.getElementById('btn-stop').style.display = 'none';
-            document.getElementById('btn-snap').style.display = 'none';
-        }
-    }
-
-    async function pollStatus(taskId) {
-        const res = await apiCall(`/api/opera/status/${taskId}?offset=${logOffset}`);
-        if (!res.success) {
-            appendLog('Durum sorgulanamadı: ' + res.error);
+    try {
+      let res;
+      if (selectedList.length === 1) {
+        const one = selectedList[0];
+        let tckn = '';
+        let dt = '';
+        if (!isAutoMerns) {
+          tckn = document.getElementById('tckn').value.trim();
+          dt = document.getElementById('dogum_tarihi').value.trim();
+          if (!/^\d{11}$/.test(tckn) || !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dt)) {
+            showToast('Manuel modda 11 haneli TCKN ve GG/AA/YYYY Doğum Tarihi girin (veya Otomatik MernsDB açın).', 'error');
             return;
+          }
         }
-        const t = res.data;
-        (t.logs || []).forEach(appendLog);
-        logOffset = t.log_count;
-        updateStatus(t.status, t.message, t.progress);
+        res = await apiCall('/api/opera/start', 'POST', {
+          tckn, dt, iccid: one.iccid, pos_pre: one.pos_pre, opera_user: operaUser, options
+        });
+      } else {
+        res = await apiCall('/api/opera/start-multi', 'POST', {
+          items: selectedList, opera_user: operaUser, options
+        });
+      }
 
-        if (t.screenshot_url) {
-            const shotBox = document.getElementById('error-screenshot-box');
-            const shotImg = document.getElementById('error-screenshot-img');
-            const shotLink = document.getElementById('error-screenshot-link');
-            const shotImgLink = document.getElementById('error-screenshot-img-link');
-            if (shotImg.getAttribute('data-url') !== t.screenshot_url) {
-                shotImg.setAttribute('data-url', t.screenshot_url);
-                shotImg.src = t.screenshot_url + '?t=' + Date.now();
-                shotLink.href = t.screenshot_url;
-                shotImgLink.href = t.screenshot_url;
-                shotBox.style.display = 'block';
-            }
+      if (res.success && res.data && res.data.task_id) {
+        activeTaskId = res.data.task_id;
+        logOffset = 0;
+        localStorage.setItem('active_opera_task_id', activeTaskId);
+        setRunningButtons(true);
+        startPolling(activeTaskId);
+      } else {
+        showToast(res.error || 'Aktivasyon başlatılamadı.', 'error');
+      }
+    } catch (e) {
+      showToast('Bağlantı hatası: ' + e.message, 'error');
+    }
+  }
+
+  function setRunningButtons(running) {
+    document.getElementById('btn-stop').style.display = running ? 'inline-flex' : 'none';
+    document.getElementById('btn-snap').style.display = running ? 'inline-flex' : 'none';
+    updateStartButtonUI();
+  }
+
+  function startPolling(taskId) {
+    if (pollInterval) clearInterval(pollInterval);
+    pollStatus(taskId);
+    pollInterval = setInterval(() => pollStatus(taskId), 1500);
+  }
+
+  async function pollStatus(taskId) {
+    try {
+      const res = await apiCall(`/api/opera/status/${taskId}?offset=${logOffset}`);
+      if (!res.success || !res.data) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+        localStorage.removeItem('active_opera_task_id');
+        setRunningButtons(false);
+        return;
+      }
+      const d = res.data;
+      const pct = Math.min(100, Math.max(0, Number(d.progress || 0)));
+      document.getElementById('progress-fill').style.width = pct + '%';
+      document.getElementById('progress-text').textContent = '%' + pct;
+      updateStepper(pct, d.status);
+
+      const badge = document.getElementById('status-badge');
+      const msgEl = document.getElementById('status-message');
+      if (d.status === 'running') {
+        badge.className = 'status-badge running';
+        badge.textContent = 'Çalışıyor';
+        msgEl.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>${esc(d.message)}</span>`;
+      } else if (d.status === 'completed') {
+        badge.className = 'status-badge completed';
+        badge.textContent = 'Tamamlandı';
+        msgEl.innerHTML = `<i class="fas fa-check-circle" style="color:#10b981;"></i> <span>${esc(d.message)}</span>`;
+      } else if (d.status === 'stopped') {
+        badge.className = 'status-badge';
+        badge.textContent = 'Durduruldu';
+        msgEl.innerHTML = `<i class="fas fa-stop-circle" style="color:#f59e0b;"></i> <span>${esc(d.message)}</span>`;
+      } else {
+        badge.className = 'status-badge failed';
+        badge.textContent = 'Hata';
+        msgEl.innerHTML = `<i class="fas fa-times-circle" style="color:#ef4444;"></i> <span>${esc(d.message)}</span>`;
+      }
+
+      if (d.logs && d.logs.length) {
+        const logBox = document.getElementById('log-content');
+        d.logs.forEach(line => {
+          collectedLogs.push(line);
+          const div = document.createElement('div');
+          div.textContent = line;
+          logBox.appendChild(div);
+        });
+        logOffset = d.log_count;
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      if (d.screenshot_url) {
+        const box = document.getElementById('error-screenshot-box');
+        box.style.display = 'block';
+        document.getElementById('error-screenshot-img').src = d.screenshot_url;
+        document.getElementById('error-screenshot-link').href = d.screenshot_url;
+        document.getElementById('error-screenshot-img-link').href = d.screenshot_url;
+      }
+
+      if (d.dirty_iccids && d.dirty_iccids.length) {
+        const dirtySet = new Set(d.dirty_iccids.map(String));
+        allPoolLines = allPoolLines.filter(l => !dirtySet.has(String(l.iccid)));
+        dirtySet.forEach(ic => selectedPoolIccids.delete(ic));
+        renderPoolList();
+      }
+
+      if (d.status !== 'running') {
+        clearInterval(pollInterval);
+        pollInterval = null;
+        localStorage.removeItem('active_opera_task_id');
+        setRunningButtons(false);
+        if (d.summary_items && d.summary_items.length) {
+          lastSummaryItems = d.summary_items;
+          renderCompletionSummary(d.summary_items);
         }
+        loadOperaHistory();
+      }
+    } catch (_) {}
+  }
 
-        // Başarılı veya kullanımda olan ICCID'leri anlık olarak temiz havuzdan düşür
-        if (t.dirty_iccids && t.dirty_iccids.length > 0) {
-            let changed = false;
-            t.dirty_iccids.forEach(ic => {
-                if (selectedPoolIccids.has(ic)) {
-                    selectedPoolIccids.delete(ic);
-                    changed = true;
-                }
-            });
-            const dirtySet = new Set(t.dirty_iccids);
-            const prevLen = rawCleanLines.length;
-            rawCleanLines = rawCleanLines.filter(i => !dirtySet.has(i.iccid));
-            if (rawCleanLines.length !== prevLen || changed) {
-                allIccidOptions = allIccidOptions.filter(i => !dirtySet.has(i.value));
-                const currentFilter = document.getElementById('pospre-filter-select')?.value || 'all';
-                filterIccidSelect(currentFilter);
-                renderPoolList();
-            }
-        }
+  function renderCompletionSummary(items) {
+    const box = document.getElementById('completion-summary-box');
+    const list = document.getElementById('completion-summary-list');
+    if (!items || !items.length) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    list.innerHTML = items.map(it => {
+      const copyTxt = `MSISDN: ${it.msisdn} | ICCID: ${it.iccid} | TCKN: ${it.tckn} | DT: ${it.dt} | Tip: ${it.pos_pre}`;
+      const okBadge = it.status === 'completed'
+        ? '<span class="badge badge-success">Başarılı</span>'
+        : `<span class="badge badge-danger" title="${esc(it.error || '')}">Hata</span>`;
+      return `
+        <div class="op-summary-row">
+          <div>
+            ${okBadge}
+            <strong style="margin-left:6px; font-family:monospace; color:#f8fafc;">${esc(it.msisdn)}</strong>
+            <span style="color:#94a3b8; margin-left:8px;">TCKN: <code>${esc(it.tckn)}</code> | DT: <code>${esc(it.dt)}</code> | ${esc(it.pos_pre)}</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:0.74rem;" onclick="copyText('${esc(copyTxt)}')">
+            <i class="fas fa-copy"></i> Bilgileri Kopyala
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
 
-        if (t.status !== 'running') {
-            clearInterval(pollTimer);
-            pollTimer = null;
-            setLoading(document.getElementById('btn-start'), false);
-            const btnMulti = document.getElementById('btn-start-multi');
-            if (btnMulti) setLoading(btnMulti, false);
-            document.getElementById('btn-start').disabled = false;
-            updatePoolSelectionUI();
-            document.getElementById('btn-stop').style.display = 'none';
-            document.getElementById('btn-snap').style.display = 'none';
+  function copyText(txt) {
+    navigator.clipboard.writeText(txt).then(() => showToast('Panoya kopyalandı!', 'success'));
+  }
 
-            // Tekli aktivasyonda formdaki ICCID tamamlandıysa temizle
-            const usedIccid = document.getElementById('iccid').value.trim();
-            if (usedIccid && (t.status === 'completed' || (t.message && t.message.includes('ICCID kullanımda')))) {
-                allIccidOptions = allIccidOptions.filter(i => i.value !== usedIccid);
-                rawCleanLines = rawCleanLines.filter(i => i.iccid !== usedIccid);
-                selectedPoolIccids.delete(usedIccid);
-                const currentFilter = document.getElementById('pospre-filter-select')?.value || 'all';
-                filterIccidSelect(currentFilter);
-                renderPoolList();
-            }
-            showToast(t.message, t.status === 'completed' ? 'success' : (t.status === 'stopped' ? 'info' : 'error'));
-        }
+  function downloadActivationEvidence() {
+    const header = [
+      '====================================================================',
+      '  TELEKOM TEST OTOMASYONU - OPERA AKTIVASYON KANITI (ALM)',
+      '====================================================================',
+      ...lastSummaryItems.map(it =>
+        `  [${it.status === 'completed' ? 'OK' : 'HATA'}] MSISDN: ${it.msisdn} | ICCID: ${it.iccid} | TCKN: ${it.tckn} | DT: ${it.dt} | ${it.pos_pre} | ${it.profile}`
+      ),
+      '====================================================================',
+      '',
+      ...collectedLogs
+    ].join('\n');
+    const blob = new Blob([header], { type: 'text/plain;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ALM_Opera_Aktivasyon_${Date.now()}.txt`;
+    a.click();
+  }
+
+  async function stopActivation() {
+    if (!activeTaskId) return;
+    const res = await apiCall(`/api/opera/stop/${activeTaskId}`, 'POST');
+    if (res.success) showToast('Durdurma isteği gönderildi.', 'warning');
+  }
+
+  async function takeSnapshot() {
+    if (!activeTaskId) return;
+    const res = await apiCall(`/api/opera/screenshot/${activeTaskId}`, 'POST');
+    if (res.success && res.data && res.data.screenshot_url) {
+      document.getElementById('error-screenshot-box').style.display = 'block';
+      document.getElementById('error-screenshot-img').src = res.data.screenshot_url;
+      document.getElementById('error-screenshot-link').href = res.data.screenshot_url;
+      document.getElementById('error-screenshot-img-link').href = res.data.screenshot_url;
+      showToast('Anlık ekran görüntüsü alındı.', 'success');
+    } else {
+      showToast(res.error || 'Ekran görüntüsü alınamadı.', 'error');
     }
+  }
 
-    function updateStatus(status, message, progress) {
-        const badge = document.getElementById('status-badge');
-        document.getElementById('progress-fill').style.width = progress + '%';
-        document.getElementById('progress-text').textContent = '%' + Math.round(progress);
+  function clearLog() {
+    document.getElementById('log-content').innerHTML = '';
+  }
 
-        const map = {
-            running:   ['Çalışıyor', 'badge-warning', 'fa-spinner fa-spin'],
-            completed: ['Tamamlandı', 'badge-success', 'fa-check-circle'],
-            failed:    ['Hata', 'badge-danger', 'fa-times-circle'],
-            stopped:   ['Durduruldu', 'badge-secondary', 'fa-stop-circle'],
-        };
-        const [label, cls, icon] = map[status] || ['Beklemede', 'badge-info', 'fa-hourglass-half'];
-        badge.className = 'status-badge ' + cls;
-        badge.textContent = label;
-        document.getElementById('status-message').innerHTML =
-            `<i class="fas ${icon}"></i> <span>${escapeHtml(message)}</span>`;
-        document.getElementById('progress-fill').classList.toggle('progress-failed', status === 'failed');
+  // ===================== SON AKTİVASYONLAR GEÇMİŞİ =====================
+
+  async function loadOperaHistory() {
+    try {
+      const res = await apiCall('/api/opera/history');
+      const tbody = document.getElementById('opera-history-tbody');
+      const list = (res.success && Array.isArray(res.data)) ? res.data : [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b; padding:16px;">Henüz aktivasyon kaydı yok.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.slice(0, 20).map(it => {
+        const copyTxt = `MSISDN: ${it.msisdn} | ICCID: ${it.iccid} | TCKN: ${it.tckn} | DT: ${it.dt}`;
+        const badge = it.status === 'completed'
+          ? '<span class="badge badge-success">Başarılı</span>'
+          : `<span class="badge badge-danger" title="${esc(it.error || '')}">Hata</span>`;
+        return `
+          <tr>
+            <td style="color:#94a3b8; font-size:0.74rem;">${esc(it.completed_at || '-')}</td>
+            <td><code><strong>${esc(it.msisdn)}</strong></code></td>
+            <td><span class="badge badge-info">${esc(it.pos_pre || '-')}</span></td>
+            <td><code>${esc(it.tckn || '-')}</code></td>
+            <td style="color:#cbd5e1;">${esc(it.dt || '-')}</td>
+            <td style="font-size:0.74rem; color:#7dd3fc;">${esc(it.profile || '-')}</td>
+            <td>${badge}</td>
+            <td>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:0.72rem;" onclick="copyText('${esc(copyTxt)}')">
+                <i class="fas fa-copy"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    } catch (_) {}
+  }
+
+  async function clearOperaHistory() {
+    if (!confirm('Aktivasyon geçmişi temizlensin mi?')) return;
+    await apiCall('/api/opera/history', 'DELETE');
+    loadOperaHistory();
+    showToast('Aktivasyon geçmişi temizlendi.', 'success');
+  }
+
+  // Sayfa ilk yüklemesi
+  document.addEventListener('DOMContentLoaded', () => {
+    renderPoolList();
+    loadOperaHistory();
+    const savedTask = localStorage.getItem('active_opera_task_id');
+    if (savedTask) {
+      activeTaskId = savedTask;
+      document.getElementById('status-section').style.display = 'block';
+      setRunningButtons(true);
+      startPolling(savedTask);
     }
-
-    function appendLog(text) {
-        const box = document.getElementById('log-content');
-        const line = document.createElement('div');
-        line.className = 'log-line' + (/HATA|hata/.test(text) ? ' log-error' : '');
-        line.textContent = text;
-        box.appendChild(line);
-        box.scrollTop = box.scrollHeight;
-    }
-
-    function clearLog() {
-        document.getElementById('log-content').innerHTML = '';
-    }
-
-    async function stopActivation() {
-        if (!currentTaskId) return;
-        if (!confirm('Aktivasyonu durdurmak istediğinize emin misiniz?')) return;
-        const btn = document.getElementById('btn-stop');
-        setLoading(btn, true, 'Durduruluyor...');
-        const res = await apiCall(`/api/opera/stop/${currentTaskId}`, 'POST');
-        setLoading(btn, false);
-        if (res.success) {
-            showToast('Aktivasyon durduruldu.', 'info');
-        } else {
-            showToast(res.error || 'Durdurulamadı.', 'error');
-        }
-    }
-
-    async function takeSnapshot() {
-        if (!currentTaskId) return;
-        const btn = document.getElementById('btn-snap');
-        setLoading(btn, true, 'Alınıyor...');
-        const res = await apiCall(`/api/opera/screenshot/${currentTaskId}`, 'POST');
-        setLoading(btn, false);
-        if (res.success && res.data?.screenshot_url) {
-            const url = res.data.screenshot_url;
-            const shotBox = document.getElementById('error-screenshot-box');
-            const shotImg = document.getElementById('error-screenshot-img');
-            const shotLink = document.getElementById('error-screenshot-link');
-            const shotImgLink = document.getElementById('error-screenshot-img-link');
-            shotImg.setAttribute('data-url', url);
-            shotImg.src = url + '?t=' + Date.now();
-            shotLink.href = url;
-            shotImgLink.href = url;
-            shotBox.style.display = 'block';
-            shotBox.scrollIntoView({ behavior: 'smooth' });
-            showToast('Ekran görüntüsü alındı.', 'success');
-        } else {
-            showToast(res.error || 'Ekran görüntüsü alınamadı.', 'error');
-        }
-    }
+  });
 </script>
 {% endblock %}

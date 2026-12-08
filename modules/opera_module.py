@@ -8,6 +8,7 @@ ve ilerlemeyi web arayüzüne aktarır.
 import threading
 import uuid
 import asyncio
+import json
 import time
 from datetime import datetime
 import sys
@@ -15,14 +16,73 @@ import os
 
 # Proje kök dizinini path'e ekle
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core import config as _cfg
 
 # Görev takip sözlüğü
 tasks = {}
 MAX_COMPLETED_TASKS = 50
 MAX_SCREENSHOT_FILES = 30
+MAX_HISTORY_ITEMS = 50
+HISTORY_FILE = os.path.join(_cfg.DATA_DIR, "opera_history.json")
+_history_lock = threading.Lock()
 
 # Aynı anda tek Opera aktivasyonu çalışsın (aynı kullanıcı ile MTS'e paralel giriş sorun çıkarabilir)
 _opera_lock = threading.Lock()
+
+
+def _format_profile_label(opts):
+    opts = opts or {}
+    tags = [
+        lbl for lbl, key in [
+            ('5G', 'nr'), ('4.5G', 'lte'), ('3G', 'wcdma'), ('2G', 'gsm'),
+            ('VoLTE', 'volte'), ('VoWifi', 'vowifi')
+        ] if opts.get(key)
+    ]
+    return ', '.join(tags) if tags else '4.5G, VoLTE, VoWifi'
+
+
+def load_history():
+    with _history_lock:
+        if not os.path.exists(HISTORY_FILE):
+            return []
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+
+def append_history(entry):
+    with _history_lock:
+        items = []
+        if os.path.exists(HISTORY_FILE):
+            try:
+                with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                    if isinstance(loaded, list):
+                        items = loaded
+            except Exception:
+                items = []
+        items.insert(0, entry)
+        items = items[:MAX_HISTORY_ITEMS]
+        try:
+            os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
+            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+                json.dump(items, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            print(f"[OPERA HISTORY KAYIT HATA] {e}")
+
+
+def clear_history():
+    with _history_lock:
+        try:
+            os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
+            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+                json.dump([], f)
+        except Exception:
+            pass
+    return True
 
 
 def _cleanup_old_tasks_and_screenshots():
@@ -101,6 +161,7 @@ def start_multi_activation(items, options=None):
         'multi_success': 0,
         'multi_failed': 0,
         'dirty_iccids': [],
+        'summary_items': [],
         'started_at': datetime.now().isoformat(),
         'completed_at': None,
     }
@@ -191,11 +252,42 @@ def _run_multi_activation(task_id, items, options=None):
                         iccid_module.mark_iccid_dirty_in_cache(iccid_no)
                         task.setdefault('dirty_iccids', []).append(iccid_no)
                         task['multi_failed'] += 1
+                        rec = {
+                            'msisdn': msisdn, 'iccid': iccid_no, 'tckn': tckn, 'dt': dt,
+                            'pos_pre': pos_pre, 'profile': _format_profile_label(line_opts),
+                            'opera_user': line_opts.get('opera_user') or '61044774',
+                            'status': 'failed', 'error': 'ICCID kullanımda',
+                            'completed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        }
+                        task.setdefault('summary_items', []).append(rec)
+                        append_history(rec)
                         _log(task_id, f"[{idx + 1}/{total}] ICCID kullanımda: {iccid_no} (Kirli olarak işaretlendi)")
                     else:
                         iccid_module.mark_iccid_dirty_in_cache(iccid_no)
                         task.setdefault('dirty_iccids', []).append(iccid_no)
                         task['multi_success'] += 1
+                        rec = {
+                            'msisdn': msisdn, 'iccid': iccid_no, 'tckn': tckn, 'dt': dt,
+                            'pos_pre': pos_pre, 'profile': _format_profile_label(line_opts),
+                            'opera_user': line_opts.get('opera_user') or '61044774',
+                            'status': 'completed', 'error': '',
+                            'completed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        }
+                        task.setdefault('summary_items', []).append(rec)
+                        append_history(rec)
+                        try:
+                            from modules import reservation_module
+                            u_cred = _cfg.get_user_credentials() or {}
+                            reservation_module.lock_lines(
+                                [msisdn],
+                                user_name=u_cred.get('name') or u_cred.get('sicil') or 'Operatör',
+                                user_sicil=u_cred.get('sicil') or '',
+                                note='Opera Aktivasyon',
+                                hours=8,
+                                source='opera_activation',
+                            )
+                        except Exception:
+                            pass
                         _log(task_id, f"[{idx + 1}/{total}] Aktivasyon başarıyla tamamlandı: {msisdn}")
                 except Exception as e:
                     if task.get('stop_requested'):
@@ -205,6 +297,15 @@ def _run_multi_activation(task_id, items, options=None):
                         break
                     task['multi_failed'] += 1
                     ozet = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+                    rec = {
+                        'msisdn': msisdn, 'iccid': iccid_no, 'tckn': tckn, 'dt': dt,
+                        'pos_pre': pos_pre, 'profile': _format_profile_label(line_opts),
+                        'opera_user': line_opts.get('opera_user') or '61044774',
+                        'status': 'failed', 'error': ozet,
+                        'completed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                    }
+                    task.setdefault('summary_items', []).append(rec)
+                    append_history(rec)
                     _log(task_id, f"[{idx + 1}/{total}] HATA: {ozet}")
                     print(f"[OPERA MULTI HATA] {iccid_no}: {e}")
 
@@ -239,6 +340,7 @@ def start_activation(tckn, dt, iccid, options=None):
         'stop_requested': False,
         '_page': None,
         'dirty_iccids': [],
+        'summary_items': [],
         'started_at': datetime.now().isoformat(),
         'completed_at': None,
     }
@@ -308,12 +410,43 @@ def _run_activation(task_id, tckn, dt, iccid, options=None):
                 task.setdefault('dirty_iccids', []).append(iccid)
                 task['status'] = 'failed'
                 task['message'] = f'ICCID kullanımda: {iccid}. Listeden başka bir ICCID seçip tekrar deneyin.'
+                rec = {
+                    'msisdn': run_opts.get('msisdn') or iccid, 'iccid': iccid, 'tckn': tckn, 'dt': dt,
+                    'pos_pre': run_opts.get('pos_pre') or '-', 'profile': _format_profile_label(run_opts),
+                    'opera_user': run_opts.get('opera_user') or '61044774',
+                    'status': 'failed', 'error': 'ICCID kullanımda',
+                    'completed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                }
+                task.setdefault('summary_items', []).append(rec)
+                append_history(rec)
             else:
                 iccid_module.mark_iccid_dirty_in_cache(iccid)
                 task.setdefault('dirty_iccids', []).append(iccid)
                 task['status'] = 'completed'
                 task['progress'] = 100
                 task['message'] = 'Opera MTS aktivasyonu başarıyla tamamlandı.'
+                rec = {
+                    'msisdn': run_opts.get('msisdn') or iccid, 'iccid': iccid, 'tckn': tckn, 'dt': dt,
+                    'pos_pre': run_opts.get('pos_pre') or '-', 'profile': _format_profile_label(run_opts),
+                    'opera_user': run_opts.get('opera_user') or '61044774',
+                    'status': 'completed', 'error': '',
+                    'completed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                }
+                task.setdefault('summary_items', []).append(rec)
+                append_history(rec)
+                try:
+                    from modules import reservation_module
+                    u_cred = _cfg.get_user_credentials() or {}
+                    reservation_module.lock_lines(
+                        [run_opts.get('msisdn') or iccid],
+                        user_name=u_cred.get('name') or u_cred.get('sicil') or 'Operatör',
+                        user_sicil=u_cred.get('sicil') or '',
+                        note='Opera Aktivasyon',
+                        hours=8,
+                        source='opera_activation',
+                    )
+                except Exception:
+                    pass
             _log(task_id, task['message'])
 
         except Exception as e:
@@ -326,6 +459,15 @@ def _run_activation(task_id, tckn, dt, iccid, options=None):
                 # Playwright hata mesajları çok uzun olabiliyor; ilk satırı özet olarak göster
                 ozet = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
                 task['message'] = f'Aktivasyon hatası: {ozet}'
+                rec = {
+                    'msisdn': run_opts.get('msisdn') or iccid, 'iccid': iccid, 'tckn': tckn, 'dt': dt,
+                    'pos_pre': run_opts.get('pos_pre') or '-', 'profile': _format_profile_label(run_opts),
+                    'opera_user': run_opts.get('opera_user') or '61044774',
+                    'status': 'failed', 'error': ozet,
+                    'completed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                }
+                task.setdefault('summary_items', []).append(rec)
+                append_history(rec)
                 _log(task_id, f"HATA: {e}")
                 print(f"[OPERA HATA] Görev {task_id}: {e}")
         finally:
@@ -400,6 +542,7 @@ def get_task_status(task_id, log_offset=0):
         'log_count': len(task['logs']),
         'screenshot_url': task.get('screenshot_url'),
         'dirty_iccids': list(task.get('dirty_iccids', [])),
+        'summary_items': list(task.get('summary_items', [])),
         'multi_total': task.get('multi_total'),
     }
 
