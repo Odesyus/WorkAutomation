@@ -12,7 +12,7 @@ from datetime import timedelta
 from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for, send_from_directory
 
 from core import config, db_service, doc_indexer
-from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, assistant_module, ssh_log_module, db_console_module, reservation_module
+from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, assistant_module, ssh_log_module, db_console_module, reservation_module, notification_module
 
 app = Flask(
     __name__,
@@ -253,6 +253,84 @@ def api_settings_save():
 
 # ----------------------------- Opera API -----------------------------
 
+@app.route('/api/opera/resolve-line', methods=['POST'])
+def api_opera_resolve_line():
+    """Manuel eklenen ICCID veya MSISDN için hat bilgilerini (önce önbellek, sonra BSCS DB) çözer."""
+    d = body()
+    raw_val = re.sub(r'\D', '', str(d.get('value', '')).strip())
+    if not raw_val:
+        return fail('Lütfen geçerli bir ICCID (19-20 hane) veya MSISDN (5xx...) girin.')
+
+    is_iccid = 19 <= len(raw_val) <= 20
+    is_msisdn = 10 <= len(raw_val) <= 12
+    if not is_iccid and not is_msisdn:
+        return fail('Geçersiz format. 10-12 haneli MSISDN (5xx...) veya 19-20 haneli ICCID girin.')
+
+    # MSISDN normalize (10 hane: 5xxxxxxxxx)
+    norm_msisdn = raw_val
+    if is_msisdn:
+        if len(raw_val) == 12 and raw_val.startswith('90'):
+            norm_msisdn = raw_val[2:]
+        elif len(raw_val) == 11 and raw_val.startswith('0'):
+            norm_msisdn = raw_val[1:]
+
+    # 1. Önce yerel Data Kontrol önbelleğine bak (anında)
+    for item in iccid_module.load_cached_lines():
+        it_iccid = str(item.get('iccid', '')).strip()
+        it_msisdn = re.sub(r'\D', '', str(item.get('msisdn', '')).strip())
+        if it_msisdn.startswith('90') and len(it_msisdn) == 12:
+            it_msisdn_norm = it_msisdn[2:]
+        else:
+            it_msisdn_norm = it_msisdn
+
+        if (is_iccid and it_iccid == raw_val) or (is_msisdn and it_msisdn_norm == norm_msisdn and it_iccid):
+            return ok({
+                'iccid': it_iccid,
+                'msisdn': str(item.get('msisdn') or it_iccid).strip(),
+                'imsi': str(item.get('imsi') or '').strip(),
+                'pos_pre': item.get('pos_pre') or 'Pos',
+                'owner': item.get('owner') or 'Havuz',
+                'source': 'cache',
+            })
+
+    # 2. BSCS DB'den (eu_rim.iccid_inv) sorgula
+    from core import db_service
+    if is_msisdn:
+        res = db_service.get_line_info_from_bscs(msisdn=norm_msisdn)
+        if not res.get('success'):
+            return fail(res.get('error', 'BSCS DB üzerinden ICCID bulunamadı.'), 404)
+        return ok({
+            'iccid': res['iccid'],
+            'msisdn': res['msisdn'] or norm_msisdn,
+            'imsi': res.get('imsi', ''),
+            'pos_pre': res.get('pos_pre') or '',
+            'nmu_code': res.get('nmu_code') or '',
+            'owner': 'BSCS',
+            'source': 'bscs',
+        })
+    else:
+        # Doğrudan ICCID girilmiş: BSCS'ten MSISDN/Pos-Pre varsa zenginleştir, yoksa manuel ICCID olarak ekle
+        res = db_service.get_line_info_from_bscs(iccid=raw_val)
+        if res.get('success'):
+            return ok({
+                'iccid': res['iccid'] or raw_val,
+                'msisdn': res['msisdn'] or raw_val,
+                'imsi': res.get('imsi', ''),
+                'pos_pre': res.get('pos_pre') or '',
+                'nmu_code': res.get('nmu_code') or '',
+                'owner': 'BSCS',
+                'source': 'bscs',
+            })
+        return ok({
+            'iccid': raw_val,
+            'msisdn': raw_val,
+            'imsi': '',
+            'pos_pre': '',
+            'owner': 'Manuel',
+            'source': 'manual',
+        })
+
+
 @app.route('/api/opera/fetch-merns', methods=['POST'])
 def api_opera_fetch_merns():
     result = opera_module.fetch_merns()
@@ -281,6 +359,7 @@ def api_opera_start():
         'nr': nr,
         'volte': volte,
         'vowifi': vowifi,
+        'hearing_impaired': bool(raw_opts.get('hearing_impaired', False)),
     }
     opera_user = str(d.get('opera_user', '')).strip()
     if opera_user:
@@ -342,6 +421,7 @@ def api_opera_start_multi():
         'nr': nr,
         'volte': volte,
         'vowifi': vowifi,
+        'hearing_impaired': bool(raw_opts.get('hearing_impaired', False)),
     }
     opera_user = str(d.get('opera_user', '')).strip()
     if opera_user:
@@ -917,6 +997,21 @@ def api_ssh_download(session_id):
     )
 
 
+@app.route('/api/ssh/import/discover', methods=['GET'])
+def api_ssh_import_discover():
+    return ok(ssh_log_module.discover_ssh_sessions())
+
+
+@app.route('/api/ssh/import/apply', methods=['POST'])
+def api_ssh_import_apply():
+    d = body()
+    items = d.get('items', [])
+    res = ssh_log_module.import_ssh_sessions(items)
+    if not res.get('success'):
+        return fail(res.get('error', 'SSH oturumları içe aktarılamadı.'))
+    return ok(res, message=f"{res['added']} adet SSH oturumu içe aktarıldı.")
+
+
 # ----------------------------- Web DB Sorgu & Yönetim Merkezi -----------------------------
 
 @app.route('/db-console')
@@ -996,6 +1091,154 @@ def api_db_export_alm():
         mimetype='text/plain; charset=utf-8',
         headers={'Content-Disposition': f'attachment; filename="{fname}"'}
     )
+
+
+@app.route('/api/db/dbeaver/discover', methods=['GET'])
+def api_db_dbeaver_discover():
+    return ok(db_console_module.discover_dbeaver_connections())
+
+
+@app.route('/api/db/dbeaver/parse', methods=['POST'])
+def api_db_dbeaver_parse():
+    d = body()
+    raw_json = d.get('raw_json')
+    ws = str(d.get('workspace', 'Yüklenen Dosya')).strip() or 'Yüklenen Dosya'
+    if not isinstance(raw_json, dict):
+        return fail('Geçersiz DBeaver data-sources.json formatı.')
+    conns = db_console_module.parse_dbeaver_data_sources(raw_json, workspace_name=ws)
+    return ok({'connections': conns})
+
+
+@app.route('/api/db/dbeaver/import', methods=['POST'])
+def api_db_dbeaver_import():
+    d = body()
+    items = d.get('items', [])
+    res = db_console_module.import_dbeaver_connections(items)
+    if not res.get('success'):
+        return fail(res.get('error', 'İçe aktarılamadı.'))
+    return ok(res, message=f"{res['added']} adet DBeaver bağlantısı içe aktarıldı.")
+
+
+# ----------------------------- Dashboard Özeti, Hızlı Arama & Bildirimler -----------------------------
+
+@app.route('/api/dashboard/summary', methods=['GET'])
+def api_dashboard_summary():
+    from datetime import datetime
+    lines = iccid_module.load_cached_lines()
+    clean_cnt = sum(1 for x in lines if x.get('status') == 'clean')
+    cleaning_cnt = sum(1 for x in lines if x.get('status') != 'clean' and (x.get('status') == 'cleaning' or x.get('next_check_at')))
+    dirty_cnt = sum(1 for x in lines if x.get('status') == 'dirty' and not x.get('next_check_at'))
+
+    msisdns = [str(x.get('msisdn', '')).strip() for x in lines if x.get('msisdn')]
+    locks_map = reservation_module.map_locks_for_msisdns(msisdns, force_refresh=False)
+    cur_name, cur_sicil = _get_active_operator()
+    cur_low = cur_name.lower()
+    my_locks = 0
+    for info in locks_map.values():
+        lk_s = str(info.get('user_sicil') or '').strip()
+        lk_n = str(info.get('user_name') or '').strip().lower()
+        if (cur_sicil and lk_s and cur_sicil == lk_s) or (cur_low and lk_n == cur_low):
+            my_locks += 1
+
+    history = opera_module.load_history()
+    today_prefix = datetime.now().strftime('%Y-%m-%d')
+    today_acts = sum(1 for h in history if str(h.get('completed_at', '')).startswith(today_prefix) and h.get('status') == 'completed')
+
+    return ok({
+        'total_lines': len(lines),
+        'clean_count': clean_cnt,
+        'dirty_count': dirty_cnt,
+        'cleaning_count': cleaning_cnt,
+        'my_locks': my_locks,
+        'team_locks': len(locks_map),
+        'today_activations': today_acts,
+        'recent_activations': history[:6],
+        'ssh_count': len(ssh_log_module.load_profiles()),
+        'db_count': len(db_console_module.load_profiles()),
+    })
+
+
+@app.route('/api/quick-search', methods=['GET'])
+def api_quick_search():
+    q = str(request.args.get('q', '')).strip().lower()
+    pages = [
+        {'title': 'Dashboard (Ana Sayfa)', 'url': '/', 'icon': 'fa-home', 'tag': 'Sayfa'},
+        {'title': 'Opera Aktivasyon', 'url': '/opera', 'icon': 'fa-satellite-dish', 'tag': 'Sayfa'},
+        {'title': 'TestPortal — Data Kontrol', 'url': '/iccid', 'icon': 'fa-database', 'tag': 'Sayfa'},
+        {'title': 'TestPortal — User Yönetimi', 'url': '/testportal-users', 'icon': 'fa-users-cog', 'tag': 'Sayfa'},
+        {'title': 'MDM / ES Cihaz Kayıt', 'url': '/mdm-es', 'icon': 'fa-mobile-alt', 'tag': 'Sayfa'},
+        {'title': 'SSH / Canlı Log İzleyici', 'url': '/ssh-logs', 'icon': 'fa-terminal', 'tag': 'Sayfa'},
+        {'title': 'DB Sorgu Merkezi', 'url': '/db-console', 'icon': 'fa-database', 'tag': 'Sayfa'},
+        {'title': 'Test Asistanı (AI)', 'url': '/assistant', 'icon': 'fa-robot', 'tag': 'Sayfa'},
+        {'title': 'Ayarlar', 'url': '/settings', 'icon': 'fa-cog', 'tag': 'Sayfa'},
+    ]
+
+    if not q:
+        return ok({'pages': pages, 'lines': [], 'ssh': [], 'dbs': []})
+
+    matched_pages = [p for p in pages if q in p['title'].lower() or q in p['url'].lower()]
+
+    matched_lines = []
+    for x in iccid_module.load_cached_lines():
+        hay = f"{x.get('msisdn','')} {x.get('imsi','')} {x.get('iccid','')} {x.get('owner','')}".lower()
+        if q in hay:
+            matched_lines.append({
+                'msisdn': x.get('msisdn', ''),
+                'imsi': x.get('imsi', ''),
+                'iccid': x.get('iccid', ''),
+                'owner': x.get('owner', ''),
+                'pos_pre': x.get('pos_pre', '-'),
+                'type': x.get('type', '-'),
+                'status': x.get('status', 'pending'),
+            })
+            if len(matched_lines) >= 8:
+                break
+
+    matched_ssh = []
+    for s in ssh_log_module.load_profiles():
+        hay = f"{s.get('name','')} {s.get('default_host','')} {s.get('description','')}".lower()
+        if q in hay:
+            matched_ssh.append({
+                'id': s.get('id', ''),
+                'name': s.get('name', ''),
+                'host': s.get('default_host', ''),
+                'url': '/ssh-logs',
+            })
+            if len(matched_ssh) >= 6:
+                break
+
+    matched_dbs = []
+    for db in db_console_module.load_profiles():
+        hay = f"{db.get('name','')} {db.get('host','')} {db.get('database','')} {db.get('db_type','')}".lower()
+        if q in hay:
+            matched_dbs.append({
+                'id': db.get('id', ''),
+                'name': db.get('name', ''),
+                'host': f"{db.get('host','')}:{db.get('port','')}/{db.get('database','')}",
+                'db_type': db.get('db_type', 'oracle'),
+                'url': '/db-console',
+            })
+            if len(matched_dbs) >= 6:
+                break
+
+    return ok({'pages': matched_pages, 'lines': matched_lines, 'ssh': matched_ssh, 'dbs': matched_dbs})
+
+
+@app.route('/api/notifications', methods=['GET'])
+def api_notifications_list():
+    return ok(notification_module.list_notifications())
+
+
+@app.route('/api/notifications/read-all', methods=['POST'])
+def api_notifications_read_all():
+    notification_module.mark_all_read()
+    return ok({'read': True})
+
+
+@app.route('/api/notifications', methods=['DELETE'])
+def api_notifications_clear():
+    notification_module.clear_all()
+    return ok({'cleared': True})
 
 
 if __name__ == '__main__':

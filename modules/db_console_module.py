@@ -1076,3 +1076,276 @@ def format_alm_evidence(result: dict) -> str:
     else:
         lines.append(f"Etkilenen Satır Sayısı: {result.get('rowcount', 0)}")
     return "\n".join(lines) + "\n"
+
+
+# ============================================================================
+# DBEAVER BAĞLANTI İÇE AKTARICI (data-sources.json + credentials-config.json)
+# ============================================================================
+
+_DBEAVER_LOCAL_KEY = bytes([
+    0xBA, 0xBB, 0x4A, 0x9F, 0x77, 0x4A, 0xB8, 0x53,
+    0xC9, 0x6C, 0x2D, 0x65, 0x3D, 0xFE, 0x54, 0x4A,
+])
+_DISCOVERED_DBEAVER_CREDS_LOCK = threading.Lock()
+_DISCOVERED_DBEAVER_CREDS = {}
+
+
+def decrypt_dbeaver_credentials_file(cred_path: str) -> dict:
+    """
+    DBeaver credentials-config.json dosyasını AES-128-CBC ile deşifre eder.
+    Dönüş: { connection_id: {"user": str, "password": str}, ... }
+    """
+    if not cred_path or not os.path.isfile(cred_path):
+        return {}
+    raw = open(cred_path, "rb").read()
+    if len(raw) < 32 or (len(raw) - 16) % 16 != 0:
+        return {}
+
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    iv = raw[:16]
+    ciphertext = raw[16:]
+    decryptor = Cipher(algorithms.AES(_DBEAVER_LOCAL_KEY), modes.CBC(iv)).decryptor()
+    padded = decryptor.update(ciphertext) + decryptor.finalize()
+    unpadder = padding.PKCS7(128).unpadder()
+    plaintext = unpadder.update(padded) + unpadder.finalize()
+    data = json.loads(plaintext.decode("utf-8"))
+    if not isinstance(data, dict):
+        return {}
+
+    creds = {}
+    for cid, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        conn_sec = entry.get("#connection")
+        if isinstance(conn_sec, dict):
+            creds[str(cid)] = {
+                "user": str(conn_sec.get("user") or "").strip(),
+                "password": str(conn_sec.get("password") or ""),
+            }
+    return creds
+
+def _map_dbeaver_type(provider: str, driver: str, url: str = "") -> str:
+    txt = f"{provider} {driver} {url}".lower()
+    if "oracle" in txt:
+        return "oracle"
+    if "mysql" in txt or "maria" in txt:
+        return "mysql"
+    if "mssql" in txt or "sqlserver" in txt or "microsoft" in txt:
+        return "mssql"
+    return ""
+
+
+def _parse_url_fallback(url: str, db_type: str):
+    """Host/port/database alanları boşsa JDBC URL'sinden (örn. jdbc:oracle:thin:@host:1521/sid) çıkarır."""
+    host, port, db = "", 0, ""
+    if not url:
+        return host, port, db
+    # jdbc:oracle:thin:@//host:1521/service veya @host:1521:sid
+    m = re.search(r"@(?://)?([A-Za-z0-9._-]+):(\d+)[/:]([A-Za-z0-9._$-]+)", url)
+    if m:
+        return m.group(1), int(m.group(2)), m.group(3)
+    # jdbc:mysql://host:3306/db
+    m2 = re.search(r"://([A-Za-z0-9._-]+)(?::(\d+))?(?:/([A-Za-z0-9._$-]+))?", url)
+    if m2:
+        host = m2.group(1)
+        port = int(m2.group(2)) if m2.group(2) else (3306 if db_type == "mysql" else 1433)
+        db = m2.group(3) or ""
+        if db_type == "mssql":
+            dm = re.search(r"databaseName=([^;]+)", url, re.I)
+            if dm:
+                db = dm.group(1)
+    return host, port, db
+
+
+def parse_dbeaver_data_sources(raw_json: dict, workspace_name: str = "DBeaver") -> list:
+    """DBeaver data-sources.json içeriğinden desteklenen (Oracle/MySQL/MSSQL) bağlantıları çıkarır."""
+    conns = raw_json.get("connections") if isinstance(raw_json, dict) else None
+    if not isinstance(conns, dict):
+        return []
+
+    existing = load_profiles()
+    existing_keys = {
+        (str(p.get("host", "")).strip().lower(), int(p.get("port", 0) or 0), str(p.get("database", "")).strip().lower())
+        for p in existing
+    }
+
+    default_ports = {"oracle": 1521, "mysql": 3306, "mssql": 1433}
+    out = []
+    for cid, c in conns.items():
+        if not isinstance(c, dict):
+            continue
+        provider = str(c.get("provider") or "")
+        driver = str(c.get("driver") or "")
+        cfg = c.get("configuration") or {}
+        url = str(cfg.get("url") or "")
+        db_type = _map_dbeaver_type(provider, driver, url)
+        if not db_type:
+            continue
+
+        host = str(cfg.get("host") or "").strip()
+        port_raw = cfg.get("port")
+        port = int(port_raw) if str(port_raw or "").isdigit() else 0
+        database = str(cfg.get("database") or "").strip()
+
+        if not host:
+            u_host, u_port, u_db = _parse_url_fallback(url, db_type)
+            host = host or u_host
+            port = port or u_port
+            database = database or u_db
+
+        port = port or default_ports[db_type]
+        name = str(c.get("name") or f"{host}:{port}/{database}").strip()
+        folder = str(c.get("folder") or "").strip()
+        already = (host.lower(), port, database.lower()) in existing_keys if host else False
+
+        out.append({
+            "dbeaver_id": str(cid),
+            "name": name,
+            "db_type": db_type,
+            "host": host,
+            "port": port,
+            "database": database,
+            "folder": folder,
+            "workspace": workspace_name,
+            "already_exists": already,
+        })
+    return out
+
+
+def discover_dbeaver_connections() -> dict:
+    """Windows'ta %APPDATA%\\DBeaverData altındaki tüm data-sources.json ve credentials-config.json dosyalarını tarar."""
+    search_roots = [
+        os.path.expandvars(r"%APPDATA%\DBeaverData"),
+        os.path.expandvars(r"%LOCALAPPDATA%\DBeaver"),
+    ]
+    found_files = []
+    all_items = []
+    seen_sig = set()
+    creds_cache = {}
+
+    for root in search_roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for dirpath, _, filenames in os.walk(root):
+            if "data-sources.json" in filenames:
+                fpath = os.path.join(dirpath, "data-sources.json")
+                found_files.append(fpath)
+                # Proje adını klasör yolundan çıkar (örn. workspace6\General DB\.dbeaver -> General DB)
+                parts = os.path.normpath(dirpath).split(os.sep)
+                ws_name = parts[-2] if len(parts) >= 2 and parts[-1] == ".dbeaver" else parts[-1]
+
+                ws_creds = {}
+                if "credentials-config.json" in filenames:
+                    cred_path = os.path.join(dirpath, "credentials-config.json")
+                    try:
+                        ws_creds = decrypt_dbeaver_credentials_file(cred_path)
+                    except Exception as ce:
+                        print(f"[DBEAVER CRED UYARI] {cred_path}: {ce}")
+
+                try:
+                    with open(fpath, "r", encoding="utf-8") as f:
+                        raw = json.load(f)
+                    for item in parse_dbeaver_data_sources(raw, workspace_name=ws_name):
+                        cid = item.get("dbeaver_id", "")
+                        cred = ws_creds.get(cid, {})
+                        c_user = cred.get("user", "")
+                        c_pass = cred.get("password", "")
+                        item["user"] = c_user
+                        item["has_password"] = bool(c_pass)
+                        if c_user or c_pass:
+                            creds_cache[(ws_name.lower(), cid)] = {"user": c_user, "password": c_pass}
+
+                        sig = (item["name"].lower(), item["host"].lower(), item["port"], item["database"].lower())
+                        if sig not in seen_sig:
+                            seen_sig.add(sig)
+                            all_items.append(item)
+                except Exception as e:
+                    print(f"[DBEAVER PARSE UYARI] {fpath}: {e}")
+
+    with _DISCOVERED_DBEAVER_CREDS_LOCK:
+        _DISCOVERED_DBEAVER_CREDS.clear()
+        _DISCOVERED_DBEAVER_CREDS.update(creds_cache)
+
+    all_items.sort(key=lambda x: (x["already_exists"], x["workspace"].lower(), x["name"].lower()))
+    return {
+        "success": True,
+        "files_found": len(found_files),
+        "connections": all_items,
+    }
+
+
+def import_dbeaver_connections(items: list) -> dict:
+    """Seçilen DBeaver bağlantılarını DB Sorgu Merkezi'ne ekler (kayıtlı kullanıcı adı ve şifreleri deşifre ederek aktarır)."""
+    if not isinstance(items, list) or not items:
+        return {"success": False, "error": "İçe aktarılacak bağlantı seçilmedi."}
+
+    added = 0
+    default_sql_map = {
+        "oracle": ("Tabloları Listele", "SELECT table_name FROM user_tables ORDER BY table_name"),
+        "mysql": ("Tabloları Listele", "SHOW TABLES"),
+        "mssql": ("Tabloları Listele (İlk 50)", "SELECT TOP 50 TABLE_SCHEMA, TABLE_NAME FROM INFORMATION_SCHEMA.TABLES ORDER BY TABLE_NAME"),
+    }
+
+    with _DISCOVERED_DBEAVER_CREDS_LOCK:
+        creds_snapshot = dict(_DISCOVERED_DBEAVER_CREDS)
+
+    with _PROFILES_LOCK:
+        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_DB_PROFILES)
+        for it in items:
+            name = str(it.get("name") or "").strip()
+            host = str(it.get("host") or "").strip()
+            db_type = str(it.get("db_type") or "oracle").lower()
+            if db_type not in ("oracle", "mysql", "mssql") or not name:
+                continue
+            default_ports = {"oracle": 1521, "mysql": 3306, "mssql": 1433}
+            port = int(it.get("port") or default_ports[db_type])
+            database = str(it.get("database") or "").strip()
+            ws = str(it.get("workspace") or "DBeaver").strip()
+            cid = str(it.get("dbeaver_id") or "").strip()
+
+            cached_cred = creds_snapshot.get((ws.lower(), cid), {})
+            resolved_user = str(it.get("user") or cached_cred.get("user") or "").strip()
+            resolved_pass = str(it.get("password") or cached_cred.get("password") or "")
+
+            slug = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "db"
+            new_id = f"dbeaver_{slug}_{uuid.uuid4().hex[:5]}"
+            sc_name, sc_sql = default_sql_map[db_type]
+            if resolved_user and resolved_pass:
+                desc = f"DBeaver ({ws}) üzerinden kullanıcı adı ve şifresiyle birlikte içe aktarıldı."
+            else:
+                desc = f"DBeaver ({ws}) üzerinden içe aktarıldı. Kullanıcı adı ve şifrenizi DB Ayarları'ndan girin."
+            profiles.append({
+                "id": new_id,
+                "name": name,
+                "db_type": db_type,
+                "oracle_thick": False,
+                "config_key": "",
+                "badge": f"{host}:{port}/{database}" if host and database else (f"{host}:{port}" if host else db_type.upper()),
+                "icon": "fa-database",
+                "description": desc,
+                "host": host,
+                "port": port,
+                "database": database,
+                "user": resolved_user,
+                "pass": resolved_pass,
+                "scripts": [
+                    {
+                        "id": f"tbl_{uuid.uuid4().hex[:6]}",
+                        "name": sc_name,
+                        "desc": "Veritabanındaki tabloları listeler.",
+                        "sql": sc_sql,
+                        "needs_param": False,
+                        "is_write": False,
+                    }
+                ],
+            })
+            added += 1
+        _save_profiles_unlocked(profiles)
+
+    return {
+        "success": True,
+        "added": added,
+        "profiles": get_public_profiles(),
+    }

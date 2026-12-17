@@ -301,13 +301,18 @@
 <div class="db-layout">
   <!-- SOL: VERİTABANLARI -->
   <div class="card db-sidebar" style="padding: 12px;">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
       <span style="font-size:0.86rem; font-weight:700; color:#e2e8f0;">
         <i class="fa-solid fa-database" style="color:#00d4ff; margin-right:6px;"></i>Veritabanları
       </span>
-      <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="openDbModal(null)">
-        <i class="fa-solid fa-plus"></i> Yeni DB
-      </button>
+      <div style="display:flex; gap:5px;">
+        <button class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:0.72rem;" onclick="openDbeaverModal()" title="PC'deki DBeaver (data-sources.json) bağlantılarını içeri aktar">
+          <i class="fa-solid fa-file-import"></i> DBeaver
+        </button>
+        <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.72rem;" onclick="openDbModal(null)">
+          <i class="fa-solid fa-plus"></i> Yeni DB
+        </button>
+      </div>
     </div>
     <div id="dbList" class="db-list"></div>
   </div>
@@ -490,6 +495,42 @@
     <div class="db-modal-footer">
       <button class="btn btn-secondary btn-sm" onclick="closeScriptModal()">İptal</button>
       <button class="btn btn-primary btn-sm" onclick="saveScriptForm()"><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 3: DBEAVER BAĞLANTILARINI İÇE AKTAR (data-sources.json) -->
+<div id="dbeaverModal" class="db-modal-backdrop" onclick="if(event.target===this) closeDbeaverModal()">
+  <div class="db-modal" style="max-width: 640px;">
+    <div class="db-modal-header">
+      <h3><i class="fa-solid fa-file-import" style="color:#00d4ff; margin-right:6px;"></i>DBeaver'dan Bağlantıları İçe Aktar</h3>
+      <button class="mini-icon-btn" onclick="closeDbeaverModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div style="font-size:0.78rem; color:#94a3b8; margin-bottom:10px; line-height:1.45;">
+      PC'nizdeki DBeaver <code>data-sources.json</code> ve <code>credentials-config.json</code> dosyaları taranır. Kayıtlı kullanıcı adı ve şifreler aktarım sırasında otomatik deşifre edilerek eklenir; şifresiz bağlantılar için bilgileri sonradan <b>DB Ayarları</b>'ndan girebilirsiniz.
+    </div>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:9px;">
+      <input type="search" id="dbeaverSearch" autocomplete="off" class="ctrl-input" style="flex:1; min-width:180px; padding:5px 10px; font-size:0.78rem;" placeholder="Bağlantı adı veya IP ara..." oninput="renderDbeaverList()" />
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllDbeaver(true)">Yeni Olanları Seç</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllDbeaver(false)">Temizle</button>
+        <label class="btn btn-secondary btn-sm" style="font-size:0.73rem; margin:0; cursor:pointer;" title="Farklı bir konumdaki data-sources.json dosyasını seç">
+          <i class="fa-solid fa-folder-open"></i> JSON Seç
+          <input type="file" accept=".json" style="display:none;" onchange="handleDbeaverFileUpload(this)" />
+        </label>
+      </div>
+    </div>
+    <div id="dbeaverListBox" style="max-height: 310px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 9px; padding: 6px; display: flex; flex-direction: column; gap: 5px; background: #070b14;">
+      <div style="padding:18px; text-align:center; color:#94a3b8; font-size:0.8rem;">Taranıyor...</div>
+    </div>
+    <div class="db-modal-footer" style="justify-content: space-between; align-items: center;">
+      <span id="dbeaverStatusMeta" style="font-size:0.75rem; color:#94a3b8;"></span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="closeDbeaverModal()">İptal</button>
+        <button class="btn btn-primary btn-sm" id="btnImportDbeaver" onclick="importSelectedDbeaver()" disabled>
+          <i class="fa-solid fa-download"></i> Seçilenleri Aktar (<span id="dbeaverSelCount">0</span>)
+        </button>
+      </div>
     </div>
   </div>
 </div>
@@ -1005,6 +1046,151 @@
       showToast('Script silindi.', 'success');
     } catch (e) {
       showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  // ===================== DBEAVER İÇE AKTARMA =====================
+
+  let dbeaverConnections = [];
+  let dbeaverSelectedIdx = new Set();
+
+  async function openDbeaverModal() {
+    document.getElementById('dbeaverModal').classList.add('open');
+    document.getElementById('dbeaverSearch').value = '';
+    document.getElementById('dbeaverListBox').innerHTML = '<div style="padding:18px; text-align:center; color:#94a3b8; font-size:0.8rem;"><i class="fa-solid fa-spinner fa-spin"></i> DBeaver bağlantıları taranıyor...</div>';
+    dbeaverConnections = [];
+    dbeaverSelectedIdx.clear();
+    updateDbeaverSelCount();
+    try {
+      const resp = await fetch('/api/db/dbeaver/discover');
+      const json = await resp.json();
+      if (json.success && json.data) {
+        dbeaverConnections = json.data.connections || [];
+        document.getElementById('dbeaverStatusMeta').textContent =
+          `${json.data.files_found || 0} DBeaver dosyası tarandı • ${dbeaverConnections.length} bağlantı bulundu`;
+        renderDbeaverList();
+      } else {
+        document.getElementById('dbeaverListBox').innerHTML = `<div style="padding:16px; color:#f87171;">${escHtml(json.error || 'Taranamadı')}</div>`;
+      }
+    } catch (e) {
+      document.getElementById('dbeaverListBox').innerHTML = `<div style="padding:16px; color:#f87171;">Hata: ${escHtml(e.message)}</div>`;
+    }
+  }
+
+  function closeDbeaverModal() {
+    document.getElementById('dbeaverModal').classList.remove('open');
+  }
+
+  function renderDbeaverList() {
+    const box = document.getElementById('dbeaverListBox');
+    const q = (document.getElementById('dbeaverSearch').value || '').trim().toLowerCase();
+    const rows = dbeaverConnections
+      .map((c, idx) => ({ c, idx }))
+      .filter(({ c }) => !q || `${c.name} ${c.host} ${c.database} ${c.workspace} ${c.db_type}`.toLowerCase().includes(q));
+
+    if (!rows.length) {
+      box.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:0.8rem;">Desteklenen (Oracle/MySQL/MSSQL) DBeaver bağlantısı bulunamadı. Sağ üstten <b>JSON Seç</b> ile elle yükleyebilirsiniz.</div>';
+      updateDbeaverSelCount();
+      return;
+    }
+
+    box.innerHTML = rows.map(({ c, idx }) => {
+      const checked = dbeaverSelectedIdx.has(idx);
+      const tCls = c.db_type === 'mysql' ? 'db-type-mysql' : (c.db_type === 'mssql' ? 'db-type-mssql' : 'db-type-oracle');
+      return `
+        <label style="display:flex; align-items:center; gap:9px; padding:7px 9px; border-radius:8px; background:${checked ? 'rgba(0,212,255,0.12)' : 'rgba(255,255,255,0.025)'}; border:1px solid ${checked ? '#00d4ff' : 'rgba(255,255,255,0.06)'}; cursor:pointer;">
+          <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleDbeaverItem(${idx}, this.checked)" style="width:15px; height:15px; accent-color:#00d4ff;" />
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <strong style="font-size:0.81rem; color:#f1f5f9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(c.name)}</strong>
+              <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+                ${c.has_password ? '<span class="tag-pill" style="border:1px solid #10b98155; color:#34d399; background:#10b98118;"><i class="fa-solid fa-key" style="margin-right:3px;"></i>Şifre hazır</span>' : ''}
+                ${c.already_exists ? '<span class="tag-pill tag-read">Mevcut</span>' : ''}
+                <span class="db-type-pill ${tCls}">${escHtml(c.db_type)}</span>
+              </div>
+            </div>
+            <div style="font-family:Consolas, monospace; font-size:0.71rem; color:#7dd3fc;">
+              ${c.user ? escHtml(c.user) + '@' : ''}${escHtml(c.host || '-')}:${c.port || ''}${c.database ? '/' + escHtml(c.database) : ''}
+              <span style="color:#64748b; margin-left:6px;">(${escHtml(c.workspace)})</span>
+            </div>
+          </div>
+        </label>
+      `;
+    }).join('');
+    updateDbeaverSelCount();
+  }
+
+  function toggleDbeaverItem(idx, isChecked) {
+    if (isChecked) dbeaverSelectedIdx.add(idx);
+    else dbeaverSelectedIdx.delete(idx);
+    renderDbeaverList();
+  }
+
+  function toggleAllDbeaver(selectNew) {
+    dbeaverSelectedIdx.clear();
+    if (selectNew) {
+      dbeaverConnections.forEach((c, idx) => {
+        if (!c.already_exists) dbeaverSelectedIdx.add(idx);
+      });
+    }
+    renderDbeaverList();
+  }
+
+  function updateDbeaverSelCount() {
+    const cnt = dbeaverSelectedIdx.size;
+    const el = document.getElementById('dbeaverSelCount');
+    const btn = document.getElementById('btnImportDbeaver');
+    if (el) el.textContent = cnt;
+    if (btn) btn.disabled = cnt === 0;
+  }
+
+  async function handleDbeaverFileUpload(inputEl) {
+    const file = inputEl.files && inputEl.files[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const rawJson = JSON.parse(txt);
+      const resp = await fetch('/api/db/dbeaver/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ raw_json: rawJson, workspace: file.name })
+      });
+      const json = await resp.json();
+      if (json.success && json.data) {
+        dbeaverConnections = json.data.connections || [];
+        dbeaverSelectedIdx.clear();
+        document.getElementById('dbeaverStatusMeta').textContent = `${file.name} dosyasından ${dbeaverConnections.length} bağlantı okundu`;
+        renderDbeaverList();
+      } else {
+        showToast(json.error || 'Dosya okunamadı', 'error');
+      }
+    } catch (e) {
+      showToast('Geçersiz JSON dosyası: ' + e.message, 'error');
+    }
+    inputEl.value = '';
+  }
+
+  async function importSelectedDbeaver() {
+    const items = [...dbeaverSelectedIdx].map(idx => dbeaverConnections[idx]).filter(Boolean);
+    if (!items.length) return;
+    const btn = document.getElementById('btnImportDbeaver');
+    btn.disabled = true;
+    try {
+      const resp = await fetch('/api/db/dbeaver/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items })
+      });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'İçe aktarılamadı', 'error'); return; }
+      PROFILES = json.data.profiles;
+      closeDbeaverModal();
+      renderDbList();
+      showToast(json.message || `${items.length} bağlantı içe aktarıldı.`, 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
     }
   }
 

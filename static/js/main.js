@@ -1,18 +1,12 @@
-// ============ Tema Yönetimi ============
-function setTheme(theme) {
-    document.body.classList.remove('theme-modern', 'theme-corporate');
-    document.body.classList.add('theme-' + theme);
-    localStorage.setItem('theme', theme);
-    const btn = document.getElementById('theme-toggle');
-    if (btn) {
-        btn.querySelector('i').className = theme === 'modern' ? 'fas fa-building' : 'fas fa-moon';
-        btn.querySelector('span').textContent = theme === 'modern' ? 'Kurumsal Tema' : 'Modern Tema';
-    }
+// ============ Tema Yönetimi (Koyu Tema Sabit) ============
+function setTheme() {
+    document.body.classList.remove('theme-corporate');
+    document.body.classList.add('theme-modern');
+    localStorage.setItem('theme', 'modern');
 }
 
 function toggleTheme() {
-    const current = localStorage.getItem('theme') || 'modern';
-    setTheme(current === 'modern' ? 'corporate' : 'modern');
+    setTheme();
 }
 
 // ============ API Yardımcısı ============

@@ -15,6 +15,7 @@ import uuid
 import time
 import copy
 import shlex
+import hashlib
 import threading
 from datetime import datetime
 import paramiko
@@ -1145,3 +1146,354 @@ def export_session_log(session_id: str):
         ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"ALM_Log_{safe_sys}_{ts_str}.txt"
         return filename, content
+
+
+# ============================================================================
+# SSH İSTEMCİ OTURUM İÇE AKTARICI (SecureCRT / FileZilla / OpenSSH)
+# ============================================================================
+
+_DISCOVERED_PASSWORDS_LOCK = threading.Lock()
+_DISCOVERED_ENCRYPTED_PASSWORDS = {}
+
+
+def _securecrt_bcrypt_pbkdf2(password: bytes, salt: bytes, key_length: int = 48, rounds: int = 16) -> bytes:
+    """SecureCRT 03: formatı için OpenBSD bcrypt_pbkdf (boş parola destekli)."""
+    try:
+        from Crypto.Hash import SHA512 as _PYCRYPTO_SHA512
+        from Crypto.Protocol import KDF as _PYCRYPTO_KDF
+    except ImportError:
+        _PYCRYPTO_SHA512 = None
+        _PYCRYPTO_KDF = None
+
+    if _PYCRYPTO_KDF is not None and _PYCRYPTO_SHA512 is not None:
+        def _bcrypt_hash(pw: bytes, slt: bytes) -> bytes:
+            pw_h = _PYCRYPTO_SHA512.new(pw).digest()
+            slt_h = _PYCRYPTO_SHA512.new(slt).digest()
+            digest = _PYCRYPTO_KDF._bcrypt_hash(
+                pw_h, 6, slt_h, b"OxychromaticBlowfishSwatDynamite", False
+            )
+            return b"".join(digest[i : i + 4][::-1] for i in range(0, len(digest), 4))
+
+        bcrypt_hashsize = 32
+        out_len = (key_length + bcrypt_hashsize - 1) // bcrypt_hashsize * bcrypt_hashsize
+        out = _PYCRYPTO_KDF.PBKDF2(password, salt, out_len, rounds, prf=_bcrypt_hash)
+        stride_n = (key_length + bcrypt_hashsize - 1) // bcrypt_hashsize
+        return bytes(
+            out[sum(a * b for a, b in zip(divmod(i, stride_n), (1, bcrypt_hashsize)))]
+            for i in range(key_length)
+        )
+
+    try:
+        import bcrypt as _BCRYPT
+    except ImportError:
+        _BCRYPT = None
+
+    if _BCRYPT is not None:
+        if not password:
+            raise ValueError(
+                "Boş Config Passphrase ile SecureCRT 03: çözmek için 'pycryptodome' paketi gereklidir."
+            )
+        return _BCRYPT.kdf(password, salt, key_length, rounds, ignore_few_rounds=True)
+
+    raise RuntimeError("SecureCRT 03: çözmek için 'pycryptodome' veya 'bcrypt' kütüphanesi gereklidir.")
+
+
+def decrypt_securecrt_password(encrypted_password: str, config_passphrase: str = "") -> str:
+    """
+    SecureCRT Password V2 ('02:...' veya '03:...') şifresini deşifre edip düz metin (str) döndürür.
+    """
+    if not encrypted_password:
+        return ""
+
+    match = re.search(r"(0[23]:[0-9a-fA-F]+)", encrypted_password.strip())
+    if not match:
+        raise ValueError("Geçerli SecureCRT V2 formatı bulunamadı ('02:...' veya '03:...' bekleniyor).")
+
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    token = match.group(1)
+    version, hex_data = token[:2], token[3:]
+    data = bytes.fromhex(hex_data)
+    passphrase_bytes = config_passphrase.encode("utf-8")
+
+    if version == "02":
+        key = hashlib.sha256(passphrase_bytes).digest()
+        iv = b"\x00" * 16
+        ciphertext = data
+    else:  # version == "03"
+        if len(data) < 32:
+            raise ValueError("SecureCRT 03: verisi çok kısa.")
+        salt = data[:16]
+        ciphertext = data[16:]
+        key_iv = _securecrt_bcrypt_pbkdf2(passphrase_bytes, salt, key_length=48, rounds=16)
+        key, iv = key_iv[:32], key_iv[32:48]
+
+    if len(ciphertext) == 0 or len(ciphertext) % 16 != 0:
+        raise ValueError(f"Şifreli veri 16 byte'ın katı olmalıdır (mevcut: {len(ciphertext)} byte).")
+
+    decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+    decrypted = decryptor.update(ciphertext) + decryptor.finalize()
+
+    if len(decrypted) < 36:
+        raise ValueError("Deşifre başarısız; Config Passphrase hatalı olabilir.")
+
+    plain_len = int.from_bytes(decrypted[:4], "little")
+    if 4 + plain_len + 32 > len(decrypted):
+        raise ValueError("Deşifre başarısız; Config Passphrase hatalı.")
+
+    plaintext = decrypted[4 : 4 + plain_len]
+    expected_digest = decrypted[4 + plain_len : 4 + plain_len + 32]
+    if hashlib.sha256(plaintext).digest() != expected_digest:
+        raise ValueError("Deşifre başarısız; SHA-256 doğrulaması geçmedi.")
+
+    return plaintext.decode("utf-8")
+
+
+def _parse_securecrt_sessions(existing_hosts: set) -> list:
+    base_dir = os.path.expandvars(r"%APPDATA%\VanDyke\Config\Sessions")
+    if not base_dir or not os.path.isdir(base_dir):
+        return []
+
+    out = []
+    enc_map = {}
+    for dirpath, _, filenames in os.walk(base_dir):
+        rel_folder = os.path.relpath(dirpath, base_dir)
+        folder = "" if rel_folder in (".", "") else rel_folder.replace("\\", " / ")
+        for fn in filenames:
+            if not fn.lower().endswith(".ini") or fn.lower() == "__folderdata__.ini":
+                continue
+            fpath = os.path.join(dirpath, fn)
+            try:
+                raw = open(fpath, "r", encoding="utf-8", errors="ignore").read()
+            except Exception:
+                continue
+
+            m_host = re.search(r'^S:"Hostname"=(.*)$', raw, re.M)
+            host = m_host.group(1).strip() if m_host else ""
+            if not host:
+                continue
+
+            m_proto = re.search(r'^S:"Protocol Name"=(.*)$', raw, re.M)
+            proto = (m_proto.group(1).strip().upper() if m_proto else "SSH2")
+            if proto and not proto.startswith("SSH"):
+                continue
+
+            m_user = re.search(r'^S:"Username"=(.*)$', raw, re.M)
+            user = m_user.group(1).strip() if m_user else ""
+
+            m_password = re.search(r'^S:"Password V2"=(.*)$', raw, re.M)
+            raw_password = m_password.group(1).strip() if m_password else ""
+            has_password = bool(re.search(r"0[23]:[0-9a-fA-F]+", raw_password))
+
+            port = 22
+            m_port = re.search(r'^D:"\[SSH2?\] Port"=([0-9a-fA-F]+)$', raw, re.M)
+            if m_port:
+                try:
+                    p_val = int(m_port.group(1), 16)
+                    if 1 <= p_val <= 65535:
+                        port = p_val
+                except Exception:
+                    pass
+
+            name = os.path.splitext(fn)[0]
+            if has_password:
+                sig = ("SecureCRT", name.lower(), host.lower(), port, user.lower())
+                enc_map[sig] = raw_password
+
+            out.append({
+                "name": name,
+                "host": host,
+                "port": port,
+                "user": user,
+                "folder": folder,
+                "source": "SecureCRT",
+                "has_password": has_password,
+                "already_exists": (host.lower(), port) in existing_hosts,
+            })
+
+    with _DISCOVERED_PASSWORDS_LOCK:
+        _DISCOVERED_ENCRYPTED_PASSWORDS.clear()
+        _DISCOVERED_ENCRYPTED_PASSWORDS.update(enc_map)
+
+    return out
+
+
+def _parse_filezilla_sessions(existing_hosts: set) -> list:
+    fpath = os.path.expandvars(r"%APPDATA%\FileZilla\sitemanager.xml")
+    if not fpath or not os.path.isfile(fpath):
+        return []
+
+    out = []
+    try:
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(fpath)
+        root = tree.getroot()
+        for srv in root.iter("Server"):
+            proto = (srv.findtext("Protocol") or "").strip()
+            # FileZilla'da Protocol=1 SFTP (SSH) demektir
+            if proto != "1":
+                continue
+            host = (srv.findtext("Host") or "").strip()
+            if not host:
+                continue
+            port_txt = (srv.findtext("Port") or "22").strip()
+            port = int(port_txt) if port_txt.isdigit() else 22
+            user = (srv.findtext("User") or "").strip()
+            name = (srv.findtext("Name") or host).strip()
+            out.append({
+                "name": name,
+                "host": host,
+                "port": port,
+                "user": user,
+                "folder": "Site Manager",
+                "source": "FileZilla",
+                "already_exists": (host.lower(), port) in existing_hosts,
+            })
+    except Exception as e:
+        print(f"[FILEZILLA PARSE UYARI] {e}")
+    return out
+
+
+def _parse_openssh_config(existing_hosts: set) -> list:
+    fpath = os.path.expandvars(r"%USERPROFILE%\.ssh\config")
+    if not fpath or not os.path.isfile(fpath):
+        return []
+
+    out = []
+    try:
+        cur = None
+        for line in open(fpath, "r", encoding="utf-8", errors="ignore"):
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            parts = s.split(None, 1)
+            if len(parts) < 2:
+                continue
+            key, val = parts[0].lower(), parts[1].strip()
+            if key == "host":
+                if cur and cur.get("host"):
+                    out.append(cur)
+                alias = val.split()[0]
+                if "*" in alias or "?" in alias:
+                    cur = None
+                else:
+                    cur = {"name": alias, "host": "", "port": 22, "user": "", "folder": ".ssh/config", "source": "OpenSSH", "already_exists": False}
+            elif cur is not None:
+                if key == "hostname":
+                    cur["host"] = val
+                elif key == "user":
+                    cur["user"] = val
+                elif key == "port" and val.isdigit():
+                    cur["port"] = int(val)
+        if cur and cur.get("host"):
+            out.append(cur)
+        for item in out:
+            item["already_exists"] = (item["host"].lower(), item["port"]) in existing_hosts
+    except Exception as e:
+        print(f"[OPENSSH PARSE UYARI] {e}")
+    return out
+
+
+def discover_ssh_sessions() -> dict:
+    """PC'deki SecureCRT, FileZilla (SFTP) ve OpenSSH oturumlarını (şifresiz metadata) tarar."""
+    profiles = load_profiles()
+    existing_hosts = set()
+    for s in profiles:
+        dh = str(s.get("default_host") or "").strip().lower()
+        dp = int(s.get("default_port") or 22)
+        if dh:
+            existing_hosts.add((dh, dp))
+        for a in s.get("actions", []):
+            ah = str(a.get("host") or "").strip().lower()
+            ap = int(a.get("port") or 22)
+            if ah:
+                existing_hosts.add((ah, ap))
+
+    raw_items = (
+        _parse_securecrt_sessions(existing_hosts)
+        + _parse_filezilla_sessions(existing_hosts)
+        + _parse_openssh_config(existing_hosts)
+    )
+
+    seen = set()
+    items = []
+    for it in raw_items:
+        sig = (it["source"], it["name"].lower(), it["host"].lower(), it["port"], it["user"].lower())
+        if sig not in seen:
+            seen.add(sig)
+            items.append(it)
+
+    items.sort(key=lambda x: (x["already_exists"], x["source"], x["folder"].lower(), x["name"].lower()))
+    counts = {}
+    for it in items:
+        counts[it["source"]] = counts.get(it["source"], 0) + 1
+    return {"success": True, "sessions": items, "counts": counts}
+
+
+def import_ssh_sessions(items: list) -> dict:
+    """Seçilen SSH oturumlarını config/ssh_profiles.json'a ekler (SecureCRT şifrelerini deşifre ederek aktarır)."""
+    if not isinstance(items, list) or not items:
+        return {"success": False, "error": "İçe aktarılacak SSH oturumu seçilmedi."}
+
+    added = 0
+    with _DISCOVERED_PASSWORDS_LOCK:
+        enc_snapshot = dict(_DISCOVERED_ENCRYPTED_PASSWORDS)
+
+    with _PROFILES_LOCK:
+        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_SSH_SYSTEMS)
+        for it in items:
+            name = str(it.get("name") or "").strip()
+            host = str(it.get("host") or "").strip()
+            if not name or not host:
+                continue
+            port = int(it.get("port") or 22)
+            user = str(it.get("user") or "").strip()
+            src = str(it.get("source") or "SSH").strip()
+            folder = str(it.get("folder") or "").strip()
+
+            resolved_pass = str(it.get("password") or "")
+            if not resolved_pass and src == "SecureCRT":
+                sig = ("SecureCRT", name.lower(), host.lower(), port, user.lower())
+                raw_enc = enc_snapshot.get(sig, "")
+                if raw_enc:
+                    try:
+                        resolved_pass = decrypt_securecrt_password(raw_enc)
+                    except Exception as e:
+                        print(f"[SECURECRT DECRYPT UYARI] {name}: {e}")
+                        resolved_pass = ""
+
+            slug = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "ssh"
+            sys_id = f"imp_{slug}_{uuid.uuid4().hex[:5]}"
+            if resolved_pass:
+                desc = f"{src}" + (f" ({folder})" if folder else "") + " üzerinden şifresiyle birlikte içe aktarıldı."
+            else:
+                desc = f"{src}" + (f" ({folder})" if folder else "") + " üzerinden içe aktarıldı. Şifrenizi 'IP & Şifre Düzenle'den girebilirsiniz."
+            profiles.append({
+                "id": sys_id,
+                "name": name,
+                "badge": f"{host}:{port}" if port != 22 else host,
+                "icon": "fa-terminal",
+                "description": desc,
+                "default_host": host,
+                "default_port": port,
+                "default_user": user,
+                "default_pass": resolved_pass,
+                "actions": [
+                    {
+                        "id": f"ls_{uuid.uuid4().hex[:6]}",
+                        "name": "Bağlan & Dizin Listele (pwd / ls -ltr)",
+                        "desc": "Sunucuya bağlanıp mevcut dizini ve son dosyaları listeler.",
+                        "host": host,
+                        "port": port,
+                        "user": user,
+                        "pass": resolved_pass,
+                        "command": "pwd\nls -ltr | tail -n 25",
+                        "needs_filter": False,
+                        "is_stream": False,
+                    }
+                ],
+            })
+            added += 1
+        _save_profiles_unlocked(profiles)
+
+    return {"success": True, "added": added, "systems": get_public_systems()}

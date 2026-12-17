@@ -1,55 +1,410 @@
 {% extends "base.html" %}
 
 {% block title %}Dashboard - Otomasyon{% endblock %}
-{% block page_title %}Dashboard{% endblock %}
+{% block page_title %}Komuta Merkezi{% endblock %}
 
 {% block content %}
-<div class="welcome-card">
-    <div class="welcome-text">
-        <h2>Hoş Geldiniz 👋</h2>
-        <p>Test ortamı otomasyon paneli. Aşağıdan bir modül seçerek başlayın.</p>
+<style>
+  .dash-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 22px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.1) 0%, rgba(168, 85, 247, 0.1) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .dash-hero h2 {
+    margin: 0 0 4px 0;
+    font-size: 1.25rem;
+    color: #f8fafc;
+  }
+  .dash-hero p {
+    margin: 0;
+    font-size: 0.85rem;
+    color: #94a3b8;
+  }
+  .dash-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 4 Canlı KPI Kartı */
+  .dash-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  @media (max-width: 1100px) {
+    .dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    .dash-kpi-grid { grid-template-columns: 1fr; }
+  }
+  .dash-kpi-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    cursor: pointer;
+  }
+  .dash-kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(0, 212, 255, 0.4);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  }
+  .dash-kpi-label {
+    font-size: 0.76rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #94a3b8;
+    margin-bottom: 6px;
+  }
+  .dash-kpi-val {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: #f8fafc;
+    line-height: 1.1;
+  }
+  .dash-kpi-sub {
+    font-size: 0.74rem;
+    color: #64748b;
+    margin-top: 4px;
+  }
+  .dash-kpi-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+    flex-shrink: 0;
+  }
+  .kpi-green  { background: rgba(16, 185, 129, 0.14); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
+  .kpi-amber  { background: rgba(245, 158, 11, 0.14); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); }
+  .kpi-purple { background: rgba(168, 85, 247, 0.14); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
+  .kpi-cyan   { background: rgba(0, 212, 255, 0.14); color: #00d4ff; border: 1px solid rgba(0, 212, 255, 0.3); }
+
+  /* 7 Modül Grid */
+  .dash-modules-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .dash-mod-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 15px 16px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    text-decoration: none;
+    color: inherit;
+    transition: all 0.16s ease;
+  }
+  .dash-mod-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(0, 212, 255, 0.45);
+    background: rgba(15, 23, 42, 0.92);
+  }
+  .dash-mod-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+  }
+  .dash-mod-info { flex: 1; min-width: 0; }
+  .dash-mod-title {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #f8fafc;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 3px;
+  }
+  .dash-mod-badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: rgba(0, 212, 255, 0.14);
+    color: #38bdf8;
+    border: 1px solid rgba(0, 212, 255, 0.3);
+  }
+  .dash-mod-desc {
+    font-size: 0.77rem;
+    color: #94a3b8;
+    line-height: 1.4;
+    margin: 0;
+  }
+
+  /* Son Aktivasyonlar Mini Tablosu */
+  .dash-recent-card {
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .dash-recent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .dash-recent-head h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    color: #f1f5f9;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dash-recent-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+  .dash-recent-table th {
+    text-align: left;
+    padding: 10px 16px;
+    color: #64748b;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .dash-recent-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    color: #e2e8f0;
+  }
+  .dash-recent-table tr:last-child td { border-bottom: none; }
+</style>
+
+<!-- Hero -->
+<div class="dash-hero">
+  <div>
+    <h2>Hoş Geldiniz, {{ (current_user.name or current_user.user or 'Operatör').split(' ')[0] }} 👋</h2>
+    <p>Test ortamı canlı özeti, hızlı modül erişimi ve son aktivasyonlar tek ekranda.</p>
+  </div>
+  <div class="dash-hero-actions">
+    <button type="button" class="btn btn-secondary btn-sm" onclick="openQuickSearch()">
+      <i class="fas fa-search"></i> Hızlı Ara (Ctrl+K)
+    </button>
+    <a href="/iccid" class="btn btn-secondary btn-sm">
+      <i class="fas fa-database"></i> Data Kontrol
+    </a>
+    <a href="/opera" class="btn btn-primary btn-sm">
+      <i class="fas fa-satellite-dish"></i> Yeni Aktivasyon
+    </a>
+  </div>
+</div>
+
+<!-- 4 Canlı KPI Kartı -->
+<div class="dash-kpi-grid">
+  <a href="/iccid" class="dash-kpi-card">
+    <div>
+      <div class="dash-kpi-label">Temiz Hatlar</div>
+      <div class="dash-kpi-val" id="kpi-clean">—</div>
+      <div class="dash-kpi-sub" id="kpi-total-sub">Toplam: — • Kirli: —</div>
     </div>
-    <div class="welcome-icon"><i class="fas fa-rocket"></i></div>
+    <div class="dash-kpi-icon kpi-green"><i class="fas fa-check-circle"></i></div>
+  </a>
+
+  <a href="/iccid" class="dash-kpi-card">
+    <div>
+      <div class="dash-kpi-label">Temizlemede</div>
+      <div class="dash-kpi-val" id="kpi-cleaning">—</div>
+      <div class="dash-kpi-sub">Otomatik takip aktif</div>
+    </div>
+    <div class="dash-kpi-icon kpi-amber"><i class="fas fa-broom"></i></div>
+  </a>
+
+  <div class="dash-kpi-card" onclick="toggleGlobalLocksDock(true)">
+    <div>
+      <div class="dash-kpi-label">Kullanımdaki Datalarım</div>
+      <div class="dash-kpi-val" id="kpi-my-locks">—</div>
+      <div class="dash-kpi-sub" id="kpi-team-locks-sub">Tüm ekip kilitli: —</div>
+    </div>
+    <div class="dash-kpi-icon kpi-purple"><i class="fas fa-lock"></i></div>
+  </div>
+
+  <a href="/opera" class="dash-kpi-card">
+    <div>
+      <div class="dash-kpi-label">Bugünkü Aktivasyon</div>
+      <div class="dash-kpi-val" id="kpi-today-acts">—</div>
+      <div class="dash-kpi-sub">Opera MTS başarılı işlemler</div>
+    </div>
+    <div class="dash-kpi-icon kpi-cyan"><i class="fas fa-bolt"></i></div>
+  </a>
 </div>
 
-<div class="section-title">
-    <h3><i class="fas fa-th-large"></i> Modüller</h3>
+<!-- Tüm Modüller (7 Kart) -->
+<div class="section-title" style="margin-bottom: 12px;">
+  <h3 style="margin: 0; font-size: 0.98rem;"><i class="fas fa-th-large" style="color: #00d4ff; margin-right: 6px;"></i> Modüller</h3>
 </div>
-<div class="module-cards">
-    <a href="/opera" class="module-card">
-        <div class="module-icon module-icon-primary"><i class="fas fa-satellite-dish"></i></div>
-        <div class="module-info">
-            <h4>Opera Aktivasyon</h4>
-            <p>Bireysel müşteri oluşturma ve faturalı hat aktivasyonu. TCKN/DT MernsDB'den otomatik çekilebilir.</p>
-        </div>
-        <div class="module-arrow"><i class="fas fa-chevron-right"></i></div>
-    </a>
+<div class="dash-modules-grid">
+  <a href="/opera" class="dash-mod-card">
+    <div class="dash-mod-icon kpi-cyan"><i class="fas fa-satellite-dish"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">Opera Aktivasyon</div>
+      <p class="dash-mod-desc">5G/4.5G faturalı-faturasız çoklu aktivasyon ve otomatik MernsDB TCKN çekimi.</p>
+    </div>
+  </a>
 
-    <a href="/iccid" class="module-card">
-        <div class="module-icon module-icon-success"><i class="fas fa-database"></i></div>
-        <div class="module-info">
-            <h4>TestPortal — Data Kontrol</h4>
-            <p>Seçilen kullanıcıların Sanal ve Fiziksel hatlarını çeker; BSCS, OCS, OPERA, HLR, CUDB ve SIEBEL temiz/kirli durumunu gösterir.</p>
-        </div>
-        <div class="module-arrow"><i class="fas fa-chevron-right"></i></div>
-    </a>
+  <a href="/iccid" class="dash-mod-card">
+    <div class="dash-mod-icon kpi-green"><i class="fas fa-database"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">Data Kontrol</div>
+      <p class="dash-mod-desc">BSCS, OCS, OPERA, HLR, CUDB, SIEBEL 10x paralel kontrol, temizleme ve ekip rezervasyonu.</p>
+    </div>
+  </a>
 
-    <a href="/testportal-users" class="module-card">
-        <div class="module-icon module-icon-primary"><i class="fas fa-users-cog"></i></div>
-        <div class="module-info">
-            <h4>TestPortal — User Yönetimi</h4>
-            <p>TestPortal kullanıcılarını ekleyin, çıkarın ve ICCID sorgulanacak kişileri çoklu olarak seçin.</p>
-        </div>
-        <div class="module-arrow"><i class="fas fa-chevron-right"></i></div>
-    </a>
+  <a href="/testportal-users" class="dash-mod-card">
+    <div class="dash-mod-icon" style="background:rgba(59,130,246,0.14); color:#60a5fa; border:1px solid rgba(59,130,246,0.3);"><i class="fas fa-users-cog"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">TestPortal User</div>
+      <p class="dash-mod-desc">Ekip TestPortal kullanıcılarını yönetin, şifre güncelleyin ve toplu data çekin.</p>
+    </div>
+  </a>
 
-    <a href="/mdm-es" class="module-card">
-        <div class="module-icon module-icon-purple"><i class="fas fa-mobile-alt"></i></div>
-        <div class="module-info">
-            <h4>MDM/ES Cihaz Kayıt</h4>
-            <p>MDM ve ES (#/deviceAdd) üzerinde IMEI–MSISDN–IMSI eşleştirme. IMSI, BSCS'ten otomatik çekilir.</p>
-        </div>
-        <div class="module-arrow"><i class="fas fa-chevron-right"></i></div>
-    </a>
+  <a href="/mdm-es" class="dash-mod-card">
+    <div class="dash-mod-icon kpi-purple"><i class="fas fa-mobile-alt"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">MDM / ES Cihaz Kayıt</div>
+      <p class="dash-mod-desc">IMEI–MSISDN–IMSI eşleştirme. IMSI bilgisi BSCS üzerinden otomatik çekilir.</p>
+    </div>
+  </a>
+
+  <a href="/ssh-logs" class="dash-mod-card">
+    <div class="dash-mod-icon" style="background:rgba(139,92,246,0.14); color:#a78bfa; border:1px solid rgba(139,92,246,0.3);"><i class="fas fa-terminal"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">SSH / Log İzleyici <span class="dash-mod-badge" id="mod-ssh-count">0</span></div>
+      <p class="dash-mod-desc">ES, MOIM, ASB, ACR ve diğer sistemlerden canlı log izleme ve ALM kanıt indirme.</p>
+    </div>
+  </a>
+
+  <a href="/db-console" class="dash-mod-card">
+    <div class="dash-mod-icon" style="background:rgba(16,185,129,0.14); color:#34d399; border:1px solid rgba(16,185,129,0.3);"><i class="fas fa-server"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">DB Sorgu Merkezi <span class="dash-mod-badge" id="mod-db-count">0</span></div>
+      <p class="dash-mod-desc">Oracle, MySQL, MSSQL veritabanlarına hızlı SQL sorgusu ve hazır script kütüphanesi.</p>
+    </div>
+  </a>
+
+  <a href="/assistant" class="dash-mod-card">
+    <div class="dash-mod-icon kpi-amber"><i class="fas fa-robot"></i></div>
+    <div class="dash-mod-info">
+      <div class="dash-mod-title">Test Asistanı (AI)</div>
+      <p class="dash-mod-desc">Test dokümanları, ALM süreçleri ve sistem hataları için akıllı ekip asistanı.</p>
+    </div>
+  </a>
 </div>
+
+<!-- Son Aktivasyonlar -->
+<div class="dash-recent-card">
+  <div class="dash-recent-head">
+    <h3><i class="fas fa-history" style="color: #00d4ff;"></i> Son Opera Aktivasyonları</h3>
+    <a href="/opera" class="btn btn-ghost btn-sm" style="font-size: 0.78rem;">Tümünü Gör <i class="fas fa-arrow-right" style="margin-left: 4px;"></i></a>
+  </div>
+  <div style="overflow-x: auto;">
+    <table class="dash-recent-table">
+      <thead>
+        <tr>
+          <th>Saat</th>
+          <th>MSISDN</th>
+          <th>Tip</th>
+          <th>TCKN</th>
+          <th>Profil</th>
+          <th>Durum</th>
+          <th style="text-align:right;">Kopyala</th>
+        </tr>
+      </thead>
+      <tbody id="dash-recent-tbody">
+        <tr><td colspan="7" style="text-align:center; color:#64748b; padding:18px;">Yükleniyor...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function loadDashboardSummary() {
+    try {
+      const resp = await fetch('/api/dashboard/summary');
+      const json = await resp.json();
+      if (!json.success || !json.data) return;
+      const d = json.data;
+
+      document.getElementById('kpi-clean').textContent = d.clean_count ?? 0;
+      document.getElementById('kpi-total-sub').textContent = `Toplam: ${d.total_lines ?? 0} • Kirli: ${d.dirty_count ?? 0}`;
+      document.getElementById('kpi-cleaning').textContent = d.cleaning_count ?? 0;
+      document.getElementById('kpi-my-locks').textContent = d.my_locks ?? 0;
+      document.getElementById('kpi-team-locks-sub').textContent = `Tüm ekip kilitli: ${d.team_locks ?? 0}`;
+      document.getElementById('kpi-today-acts').textContent = d.today_activations ?? 0;
+
+      const sshEl = document.getElementById('mod-ssh-count');
+      const dbEl = document.getElementById('mod-db-count');
+      if (sshEl) sshEl.textContent = d.ssh_count ?? 0;
+      if (dbEl) dbEl.textContent = d.db_count ?? 0;
+
+      const tbody = document.getElementById('dash-recent-tbody');
+      const acts = d.recent_activations || [];
+      if (!acts.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b; padding:20px;">Henüz kayıtlı aktivasyon yok.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = acts.map(a => {
+        const okBadge = a.status === 'completed'
+          ? '<span class="badge badge-success">Başarılı</span>'
+          : '<span class="badge badge-danger">Hatalı</span>';
+        const copyVal = `MSISDN: ${a.msisdn || '-'} | TCKN: ${a.tckn || '-'} | DT: ${a.birth_date || '-'}`;
+        return `
+          <tr>
+            <td style="color:#94a3b8; font-size:0.76rem; white-space:nowrap;">${escapeHtml(a.completed_at || '-')}</td>
+            <td style="font-family:Consolas,monospace; font-weight:700;">${escapeHtml(a.msisdn || '-')}</td>
+            <td><span class="badge badge-info">${escapeHtml(a.pos_pre || 'Pos')}</span></td>
+            <td style="font-family:Consolas,monospace;">${escapeHtml(a.tckn || '-')}</td>
+            <td style="color:#38bdf8; font-size:0.76rem;">${escapeHtml(a.profile || '-')}</td>
+            <td>${okBadge}</td>
+            <td style="text-align:right;">
+              <button type="button" class="dock-copy-btn" onclick="dockCopy('${escapeHtml(copyVal)}', 'Aktivasyon özeti')">
+                <i class="fas fa-copy"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    } catch (_) {}
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    loadDashboardSummary();
+    setInterval(loadDashboardSummary, 30000);
+  });
+</script>
 {% endblock %}

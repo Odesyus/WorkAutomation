@@ -35,7 +35,7 @@ def _format_profile_label(opts):
     tags = [
         lbl for lbl, key in [
             ('5G', 'nr'), ('4.5G', 'lte'), ('3G', 'wcdma'), ('2G', 'gsm'),
-            ('VoLTE', 'volte'), ('VoWifi', 'vowifi')
+            ('VoLTE', 'volte'), ('VoWifi', 'vowifi'), ('RBT İşitme Eng.', 'hearing_impaired')
         ] if opts.get(key)
     ]
     return ', '.join(tags) if tags else '4.5G, VoLTE, VoWifi'
@@ -152,6 +152,7 @@ def start_multi_activation(items, options=None):
         'status': 'running',
         'message': f'{len(items)} adet hat için çoklu aktivasyon sıraya alındı...',
         'progress': 0,
+        'line_progress': 0,
         'logs': [],
         'screenshot_url': None,
         'stop_requested': False,
@@ -210,6 +211,7 @@ def _run_multi_activation(task_id, items, options=None):
                     break
 
                 task['multi_current'] = idx + 1
+                task['line_progress'] = 0
                 iccid_no = str(item.get('iccid', '')).strip()
                 msisdn, resolved_pos_pre = _resolve_line_info(iccid_no)
                 pos_pre = item.get('pos_pre') or resolved_pos_pre
@@ -234,6 +236,7 @@ def _run_multi_activation(task_id, items, options=None):
                 def progress(yuzde, mesaj):
                     step_progress = (idx / total) * 100 + (yuzde / total)
                     task['progress'] = round(step_progress, 1)
+                    task['line_progress'] = yuzde
                     task['message'] = f"[{idx + 1}/{total}] {mesaj}"
                     _log(task_id, f"[{idx + 1}/{total}] [%{yuzde}] {mesaj}")
 
@@ -316,6 +319,16 @@ def _run_multi_activation(task_id, items, options=None):
             task['progress'] = 100
             task['message'] = f"Çoklu aktivasyon bitti: {task['multi_success']} başarılı, {task['multi_failed']} başarısız (Toplam {total})."
             _log(task_id, task['message'])
+            try:
+                from modules import notification_module
+                notification_module.push_notification(
+                    title="Çoklu Opera Aktivasyonu Bitti",
+                    message=task['message'],
+                    level="success" if task['multi_failed'] == 0 else ("warning" if task['multi_success'] > 0 else "error"),
+                    link="/opera",
+                )
+            except Exception:
+                pass
 
 
 def start_activation(tckn, dt, iccid, options=None):
@@ -447,6 +460,16 @@ def _run_activation(task_id, tckn, dt, iccid, options=None):
                     )
                 except Exception:
                     pass
+                try:
+                    from modules import notification_module
+                    notification_module.push_notification(
+                        title="Opera Aktivasyonu Tamamlandı",
+                        message=f"{run_opts.get('msisdn') or iccid} hattı başarıyla aktive edildi.",
+                        level="success",
+                        link="/opera",
+                    )
+                except Exception:
+                    pass
             _log(task_id, task['message'])
 
         except Exception as e:
@@ -468,6 +491,16 @@ def _run_activation(task_id, tckn, dt, iccid, options=None):
                 }
                 task.setdefault('summary_items', []).append(rec)
                 append_history(rec)
+                try:
+                    from modules import notification_module
+                    notification_module.push_notification(
+                        title="Opera Aktivasyon Hatası",
+                        message=f"{run_opts.get('msisdn') or iccid}: {ozet}",
+                        level="error",
+                        link="/opera",
+                    )
+                except Exception:
+                    pass
                 _log(task_id, f"HATA: {e}")
                 print(f"[OPERA HATA] Görev {task_id}: {e}")
         finally:
@@ -538,6 +571,7 @@ def get_task_status(task_id, log_offset=0):
         'status': task['status'],
         'message': task['message'],
         'progress': task['progress'],
+        'line_progress': task.get('line_progress', task['progress']),
         'logs': task['logs'][log_offset:],
         'log_count': len(task['logs']),
         'screenshot_url': task.get('screenshot_url'),

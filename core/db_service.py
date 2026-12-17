@@ -160,3 +160,78 @@ def get_imsi_by_msisdn(msisdn):
         error, = e.args
         print(f"Oracle Database Error (BSCS): {error.message}")
         return {'success': False, 'error': error.message}
+
+
+# eu_rim.iccid_inv NMU_CODE -> Pos/Pre eşleştirmesi (BSCS stok kodları)
+BSCS_PREPAID_NMU_CODES = {'101080', '104656', '109345', '112036'}
+BSCS_POSTPAID_NMU_CODES = {
+    '101083', '104659', '112373', '112856', '117414',
+    '117415', '122102', '123837', '125067'
+}
+
+
+def get_line_info_from_bscs(msisdn=None, iccid=None):
+    """BSCS (eu_rim.iccid_inv) tablosundan MSISDN veya ICCID ile MSISDN/IMSI/ICCID/Pos-Pre bilgilerini çeker."""
+    _ensure_thick_mode()
+    username, password, dsn_string = _resolve_db_connection(
+        'bscs', config.BSCS_DB.get('dsn', "10.132.3.46:1535/BSPR")
+    )
+
+    if not username or not password:
+        return {
+            'success': False,
+            'error': 'BSCS Veritabanı kullanıcı adı veya şifresi ayarlanmamış. Lütfen DB Sorgu Merkezi\'nden girin.'
+        }
+
+    try:
+        with oracledb.connect(user=username, password=password, dsn=dsn_string) as connection:
+            with connection.cursor() as cursor:
+                row = None
+                if msisdn:
+                    clean = re.sub(r'\D', '', str(msisdn))
+                    candidates = []
+                    if len(clean) == 12 and clean.startswith('90'):
+                        candidates.extend([clean[2:], clean])
+                    elif len(clean) == 11 and clean.startswith('0'):
+                        candidates.extend([clean[1:], '90' + clean[1:], clean])
+                    elif len(clean) == 10:
+                        candidates.extend([clean, '90' + clean])
+                    else:
+                        candidates.append(clean)
+
+                    for cand in candidates:
+                        cursor.execute(
+                            "SELECT MSISDN, IMSI, ICCID, NMU_CODE FROM eu_rim.iccid_inv WHERE MSISDN = :val",
+                            val=cand
+                        )
+                        row = cursor.fetchone()
+                        if row:
+                            break
+                elif iccid:
+                    cursor.execute(
+                        "SELECT MSISDN, IMSI, ICCID, NMU_CODE FROM eu_rim.iccid_inv WHERE ICCID = :val",
+                        val=str(iccid).strip()
+                    )
+                    row = cursor.fetchone()
+
+                if row and row[2]:
+                    nmu = str(row[3] or '').strip()
+                    if nmu in BSCS_PREPAID_NMU_CODES:
+                        pos_pre = 'Pre'
+                    elif nmu in BSCS_POSTPAID_NMU_CODES:
+                        pos_pre = 'Pos'
+                    else:
+                        pos_pre = ''
+                    return {
+                        'success': True,
+                        'msisdn': str(row[0] or '').strip(),
+                        'imsi': str(row[1] or '').strip(),
+                        'iccid': str(row[2] or '').strip(),
+                        'nmu_code': nmu,
+                        'pos_pre': pos_pre,
+                    }
+                return {'success': False, 'error': 'BSCS (eu_rim.iccid_inv) tablosunda kayıt bulunamadı.'}
+    except oracledb.DatabaseError as e:
+        error, = e.args
+        print(f"Oracle Database Error (BSCS): {error.message}")
+        return {'success': False, 'error': error.message}

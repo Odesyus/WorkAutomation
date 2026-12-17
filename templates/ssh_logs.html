@@ -382,13 +382,18 @@
 <div class="ssh-layout">
   <!-- SOL: SİSTEMLER -->
   <div class="card sys-sidebar" style="padding: 12px;">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
       <span style="font-size:0.86rem; font-weight:700; color:#e2e8f0;">
         <i class="fa-solid fa-server" style="color:#00d4ff; margin-right:6px;"></i>SSH Sistemleri
       </span>
-      <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.74rem;" onclick="openSystemModal(null)">
-        <i class="fa-solid fa-plus"></i> Yeni Sistem
-      </button>
+      <div style="display:flex; gap:5px;">
+        <button class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:0.72rem;" onclick="openSshImportModal()" title="PC'deki SecureCRT / FileZilla / OpenSSH oturumlarını içeri aktar">
+          <i class="fa-solid fa-file-import"></i> İçe Aktar
+        </button>
+        <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:0.72rem;" onclick="openSystemModal(null)">
+          <i class="fa-solid fa-plus"></i> Yeni
+        </button>
+      </div>
     </div>
     <div id="sysList" class="sys-list"></div>
   </div>
@@ -583,6 +588,42 @@
     <div class="ssh-modal-footer">
       <button class="btn btn-secondary btn-sm" onclick="closeActionModal()">İptal</button>
       <button class="btn btn-primary btn-sm" onclick="saveActionForm()"><i class="fa-solid fa-floppy-disk"></i> Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 3: SECURECRT / FILEZILLA / OPENSSH İÇE AKTAR -->
+<div id="sshImportModal" class="ssh-modal-backdrop" onclick="if(event.target===this) closeSshImportModal()">
+  <div class="ssh-modal" style="max-width: 660px;">
+    <div class="ssh-modal-header">
+      <h3><i class="fa-solid fa-file-import" style="color:#00d4ff; margin-right:6px;"></i>SecureCRT / FileZilla Oturumlarını İçe Aktar</h3>
+      <button class="mini-icon-btn" onclick="closeSshImportModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div style="font-size:0.78rem; color:#94a3b8; margin-bottom:10px; line-height:1.45;">
+      PC'nizdeki <b>SecureCRT</b>, <b>FileZilla (SFTP)</b> ve <b>OpenSSH</b> kayıtlı oturumları taranır. <b>SecureCRT</b> oturumlarındaki kayıtlı şifreler aktarım sırasında otomatik deşifre edilerek eklenir; şifresiz oturumlar için şifreyi sonradan <b>IP &amp; Şifre Düzenle</b>'den girebilirsiniz.
+    </div>
+    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:9px;">
+      <input type="search" id="sshImportSearch" autocomplete="off" class="ctrl-input" style="flex:1; min-width:170px; padding:5px 10px; font-size:0.78rem;" placeholder="Oturum adı, IP, kullanıcı veya klasör ara..." oninput="renderSshImportList()" />
+      <select id="sshImportSource" class="ctrl-input" style="width:auto; padding:5px 9px; font-size:0.78rem;" onchange="renderSshImportList()">
+        <option value="all">Kaynak: Tümü</option>
+        <option value="SecureCRT">SecureCRT</option>
+        <option value="FileZilla">FileZilla</option>
+        <option value="OpenSSH">OpenSSH</option>
+      </select>
+      <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllSshImport(true)">Yeni Olanları Seç</button>
+      <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllSshImport(false)">Temizle</button>
+    </div>
+    <div id="sshImportListBox" style="max-height: 330px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 9px; padding: 6px; display: flex; flex-direction: column; gap: 5px; background: #070b14;">
+      <div style="padding:18px; text-align:center; color:#94a3b8; font-size:0.8rem;">Taranıyor...</div>
+    </div>
+    <div class="ssh-modal-footer" style="justify-content: space-between; align-items: center;">
+      <span id="sshImportMeta" style="font-size:0.75rem; color:#94a3b8;"></span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="closeSshImportModal()">İptal</button>
+        <button class="btn btn-primary btn-sm" id="btnApplySshImport" onclick="applySshImport()" disabled>
+          <i class="fa-solid fa-download"></i> Seçilenleri Aktar (<span id="sshImportSelCount">0</span>)
+        </button>
+      </div>
     </div>
   </div>
 </div>
@@ -1270,6 +1311,136 @@
       showToast('Sorgu silindi.', 'success');
     } catch (e) {
       showToast('Hata: ' + e.message, 'error');
+    }
+  }
+
+  // ===================== SECURECRT / FILEZILLA İÇE AKTARMA =====================
+
+  let sshImportSessions = [];
+  let sshImportSelectedIdx = new Set();
+
+  async function openSshImportModal() {
+    document.getElementById('sshImportModal').classList.add('open');
+    document.getElementById('sshImportSearch').value = '';
+    document.getElementById('sshImportSource').value = 'all';
+    document.getElementById('sshImportListBox').innerHTML = '<div style="padding:18px; text-align:center; color:#94a3b8; font-size:0.8rem;"><i class="fa-solid fa-spinner fa-spin"></i> SSH oturumları taranıyor...</div>';
+    sshImportSessions = [];
+    sshImportSelectedIdx.clear();
+    updateSshImportSelCount();
+    try {
+      const resp = await fetch('/api/ssh/import/discover');
+      const json = await resp.json();
+      if (json.success && json.data) {
+        sshImportSessions = json.data.sessions || [];
+        const counts = json.data.counts || {};
+        const summary = Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(' • ');
+        document.getElementById('sshImportMeta').textContent = summary || '0 oturum bulundu';
+        renderSshImportList();
+      } else {
+        document.getElementById('sshImportListBox').innerHTML = `<div style="padding:16px; color:#f87171;">${escHtml(json.error || 'Taranamadı')}</div>`;
+      }
+    } catch (e) {
+      document.getElementById('sshImportListBox').innerHTML = `<div style="padding:16px; color:#f87171;">Hata: ${escHtml(e.message)}</div>`;
+    }
+  }
+
+  function closeSshImportModal() {
+    document.getElementById('sshImportModal').classList.remove('open');
+  }
+
+  function getFilteredSshImportRows() {
+    const q = (document.getElementById('sshImportSearch').value || '').trim().toLowerCase();
+    const src = document.getElementById('sshImportSource').value;
+    return sshImportSessions
+      .map((s, idx) => ({ s, idx }))
+      .filter(({ s }) => {
+        if (src !== 'all' && s.source !== src) return false;
+        if (q && !`${s.name} ${s.host} ${s.user} ${s.folder} ${s.source}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+  }
+
+  function renderSshImportList() {
+    const box = document.getElementById('sshImportListBox');
+    const rows = getFilteredSshImportRows();
+    if (!rows.length) {
+      box.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:0.8rem;">Filtreye uygun SSH oturumu bulunamadı.</div>';
+      updateSshImportSelCount();
+      return;
+    }
+    box.innerHTML = rows.map(({ s, idx }) => {
+      const checked = sshImportSelectedIdx.has(idx);
+      const srcColor = s.source === 'SecureCRT' ? '#38bdf8' : (s.source === 'FileZilla' ? '#f87171' : '#34d399');
+      return `
+        <label style="display:flex; align-items:center; gap:9px; padding:7px 9px; border-radius:8px; background:${checked ? 'rgba(0,212,255,0.12)' : 'rgba(255,255,255,0.025)'}; border:1px solid ${checked ? '#00d4ff' : 'rgba(255,255,255,0.06)'}; cursor:pointer;">
+          <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSshImportItem(${idx}, this.checked)" style="width:15px; height:15px; accent-color:#00d4ff;" />
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <strong style="font-size:0.81rem; color:#f1f5f9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(s.name)}</strong>
+              <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+                ${s.has_password ? '<span class="tag-pill" style="border:1px solid #10b98155; color:#34d399; background:#10b98118;"><i class="fa-solid fa-key" style="margin-right:3px;"></i>Şifre hazır</span>' : ''}
+                ${s.already_exists ? '<span class="tag-pill tag-stream">Mevcut</span>' : ''}
+                <span class="tag-pill" style="border:1px solid ${srcColor}55; color:${srcColor}; background:${srcColor}18;">${escHtml(s.source)}</span>
+              </div>
+            </div>
+            <div style="font-family:Consolas, monospace; font-size:0.71rem; color:#7dd3fc;">
+              ${s.user ? escHtml(s.user) + '@' : ''}${escHtml(s.host)}:${s.port || 22}
+              ${s.folder ? `<span style="color:#64748b; margin-left:6px;">(${escHtml(s.folder)})</span>` : ''}
+            </div>
+          </div>
+        </label>
+      `;
+    }).join('');
+    updateSshImportSelCount();
+  }
+
+  function toggleSshImportItem(idx, isChecked) {
+    if (isChecked) sshImportSelectedIdx.add(idx);
+    else sshImportSelectedIdx.delete(idx);
+    renderSshImportList();
+  }
+
+  function toggleAllSshImport(selectNew) {
+    const rows = getFilteredSshImportRows();
+    if (!selectNew) {
+      sshImportSelectedIdx.clear();
+    } else {
+      rows.forEach(({ s, idx }) => {
+        if (!s.already_exists) sshImportSelectedIdx.add(idx);
+      });
+    }
+    renderSshImportList();
+  }
+
+  function updateSshImportSelCount() {
+    const cnt = sshImportSelectedIdx.size;
+    const el = document.getElementById('sshImportSelCount');
+    const btn = document.getElementById('btnApplySshImport');
+    if (el) el.textContent = cnt;
+    if (btn) btn.disabled = cnt === 0;
+  }
+
+  async function applySshImport() {
+    const items = [...sshImportSelectedIdx].map(idx => sshImportSessions[idx]).filter(Boolean);
+    if (!items.length) return;
+    const btn = document.getElementById('btnApplySshImport');
+    btn.disabled = true;
+    try {
+      const resp = await fetch('/api/ssh/import/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items })
+      });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'İçe aktarılamadı', 'error'); return; }
+      SYSTEMS = json.data.systems;
+      closeSshImportModal();
+      renderSystems();
+      showToast(json.message || `${items.length} SSH oturumu içe aktarıldı.`, 'success');
+    } catch (e) {
+      showToast('Hata: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
     }
   }
 

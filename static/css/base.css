@@ -171,7 +171,7 @@ code, .mono {
 .top-bar h1 { font-size: 22px; font-weight: 700; }
 .user-info { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
 .user-info i { font-size: 22px; }
-.content { padding: 28px 32px; max-width: 1400px; }
+.content { padding: 20px 24px; max-width: 100%; width: 100%; }
 
 /* ---------------- Kartlar ---------------- */
 .card {

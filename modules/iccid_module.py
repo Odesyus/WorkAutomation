@@ -657,6 +657,16 @@ def _process_pending_cleaning_checks():
 
             if st == 'clean':
                 print(f"[TEMIZLIK MONITORU] >>> {msisdn} TEMIZLENDI! Kuyruktan cikarildi.")
+                try:
+                    from modules import notification_module
+                    notification_module.push_notification(
+                        title="Hat Temizlendi",
+                        message=f"{msisdn} hattı TestPortal'da temizlendi ve kullanıma hazır.",
+                        level="success",
+                        link="/iccid",
+                    )
+                except Exception:
+                    pass
                 with _cache_lock:
                     try:
                         with open(CACHE_FILE, "r", encoding="utf-8") as f:

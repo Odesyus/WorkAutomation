@@ -649,6 +649,9 @@
                 </button>
             </div>
             <div class="dc-bulk-right">
+                <button class="btn btn-success btn-sm" id="btn-send-to-opera" onclick="sendSelectedToOpera()" disabled title="Seçili hatları doğrudan Opera Aktivasyon ekranına hazır seçili olarak aktar">
+                    <i class="fas fa-satellite-dish"></i> <span id="btn-send-to-opera-label">Aktivasyona Gönder (0)</span>
+                </button>
                 <button class="btn btn-secondary btn-sm" id="btn-lock-selected" onclick="openLockModalForSelected()" disabled title="Seçili hatları kendi adına kullanıma al (ekipte görünür)" style="border-color: rgba(168, 85, 247, 0.5); color: #e9d5ff;">
                     <i class="fas fa-lock"></i> <span id="btn-lock-selected-label">Kullanıma Al (0)</span>
                 </button>
@@ -1021,14 +1024,33 @@
         const cleanLbl = document.getElementById('btn-clean-selected-label');
         const lockBtn = document.getElementById('btn-lock-selected');
         const lockLbl = document.getElementById('btn-lock-selected-label');
+        const operaBtn = document.getElementById('btn-send-to-opera');
+        const operaLbl = document.getElementById('btn-send-to-opera-label');
 
         if (checkLbl) checkLbl.textContent = `Seçilenleri Kontrol Et (${count}) [10x]`;
         if (cleanLbl) cleanLbl.textContent = `Temizliğe Gönder (${count})`;
         if (lockLbl) lockLbl.textContent = `Kullanıma Al (${count})`;
+        if (operaLbl) operaLbl.textContent = `Aktivasyona Gönder (${count})`;
 
         if (checkBtn) checkBtn.disabled = count === 0 || bulkChecking;
         if (cleanBtn) cleanBtn.disabled = count === 0 || bulkCleaning;
         if (lockBtn) lockBtn.disabled = count === 0;
+        if (operaBtn) operaBtn.disabled = count === 0;
+
+        // Seçili hatları Opera Aktivasyon ekranıyla paylaşmak için localStorage'a senkronize et
+        try {
+            const selectedObjs = allLoadedLines
+                .filter(x => selectedMsisdns.has(String(x.msisdn)))
+                .map(x => ({
+                    msisdn: String(x.msisdn || ''),
+                    iccid: String(x.iccid || ''),
+                    pos_pre: x.pos_pre || 'Pos',
+                    owner: x.owner || '',
+                    status: x.status || ''
+                }))
+                .filter(x => x.iccid);
+            localStorage.setItem('dc_selected_lines', JSON.stringify(selectedObjs));
+        } catch (_) {}
 
         const selectAllCb = document.getElementById('select-all-rows');
         if (selectAllCb) {
@@ -1487,6 +1509,28 @@
         await sendICCIDsToClean(selected, document.getElementById('btn-clean-selected'));
     }
 
+    function sendSelectedToOpera() {
+        const visibleSelected = getVisibleSelectedMsisdns();
+        if (!visibleSelected.length) {
+            return showToast('Lütfen önce aktivasyona göndermek istediğiniz hatları seçin.', 'warning');
+        }
+        const selectedSet = new Set(visibleSelected.map(String));
+        const payload = allLoadedLines
+            .filter(x => selectedSet.has(String(x.msisdn)) && x.iccid)
+            .map(x => ({
+                msisdn: String(x.msisdn || ''),
+                iccid: String(x.iccid || ''),
+                pos_pre: x.pos_pre || 'Pos',
+                owner: x.owner || '',
+                status: x.status || ''
+            }));
+        if (!payload.length) {
+            return showToast('Seçili hatların ICCID bilgisi bulunamadı.', 'error');
+        }
+        localStorage.setItem('opera_preselected_lines', JSON.stringify(payload));
+        window.location.href = '/opera';
+    }
+
     // ===================== EKİP HAT REZERVASYONU (FIREBASE) =====================
 
     async function refreshLocks(force) {
@@ -1653,6 +1697,25 @@
                         item.cleaned_at = nowStr;
                     }
                 });
+
+                // Son temizlenen hatları Opera Aktivasyon'da hızlı seçebilmek için kaydet
+                if (cleaned.length > 0) {
+                    try {
+                        const cleanedSet = new Set(cleaned.map(String));
+                        const recentCleaned = allLoadedLines
+                            .filter(x => cleanedSet.has(String(x.msisdn)) && x.iccid)
+                            .map(x => ({
+                                msisdn: String(x.msisdn || ''),
+                                iccid: String(x.iccid || ''),
+                                pos_pre: x.pos_pre || 'Pos',
+                                owner: x.owner || '',
+                                cleaned_at: nowStr
+                            }));
+                        if (recentCleaned.length > 0) {
+                            localStorage.setItem('dc_recent_cleaned_lines', JSON.stringify(recentCleaned));
+                        }
+                    } catch (_) {}
+                }
 
                 await refreshCachedLinesSilent();
                 await refreshLocks(true);

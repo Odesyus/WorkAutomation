@@ -82,6 +82,35 @@
   .op-preset-btn:hover { border-color: rgba(0, 212, 255, 0.5); color: #fff; background: rgba(0, 212, 255, 0.1); }
   .op-preset-btn.active { border-color: #00d4ff; background: rgba(0, 212, 255, 0.18); color: #fff; }
 
+  .pref-chip-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .pref-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.03);
+    color: #94a3b8;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.14s ease;
+  }
+  .pref-chip input[type="checkbox"] { display: none; }
+  .pref-chip:hover { border-color: rgba(56, 189, 248, 0.45); color: #e2e8f0; }
+  .pref-chip.active {
+    background: rgba(0, 212, 255, 0.16);
+    border-color: #00d4ff;
+    color: #fff;
+    box-shadow: 0 0 8px rgba(0, 212, 255, 0.16);
+  }
+
   /* Havuz kartları */
   .pool-item {
     display: flex;
@@ -240,11 +269,11 @@
         <div class="form-group">
           <label><i class="fas fa-sliders-h"></i> Hızlı Profil Seçimi</label>
           <div class="op-presets">
-            <button type="button" class="op-preset-btn active" id="preset-45g" onclick="applyNetworkPreset('45g')">
-              <i class="fas fa-bolt"></i> 4.5G Standart
+            <button type="button" class="op-preset-btn active" id="preset-5g" onclick="applyNetworkPreset('5g')">
+              <i class="fas fa-tachometer-alt"></i> 5G Full (Varsayılan)
             </button>
-            <button type="button" class="op-preset-btn" id="preset-5g" onclick="applyNetworkPreset('5g')">
-              <i class="fas fa-tachometer-alt"></i> 5G Full
+            <button type="button" class="op-preset-btn" id="preset-45g" onclick="applyNetworkPreset('45g')">
+              <i class="fas fa-bolt"></i> 4.5G Standart
             </button>
             <button type="button" class="op-preset-btn" id="preset-3g" onclick="applyNetworkPreset('3g')">
               <i class="fas fa-signal"></i> Sadece 3G
@@ -271,8 +300,8 @@
               <input type="checkbox" id="opt-lte" checked onchange="onNetworkChange('lte')">
               <i class="fas fa-bolt"></i><span>4.5G</span>
             </label>
-            <label class="pref-chip" id="chip-nr">
-              <input type="checkbox" id="opt-nr" onchange="onNetworkChange('nr')">
+            <label class="pref-chip active" id="chip-nr">
+              <input type="checkbox" id="opt-nr" checked onchange="onNetworkChange('nr')">
               <i class="fas fa-tachometer-alt"></i><span>5G</span>
             </label>
             <label class="pref-chip active" id="chip-volte">
@@ -284,6 +313,18 @@
               <i class="fas fa-wifi"></i><span>VoWifi</span>
             </label>
           </div>
+        </div>
+
+        <!-- RBT Özel Kategori (İşitme ve Konuşma Engelli) -->
+        <div class="op-toggle-box" style="margin-bottom: 12px;">
+          <div class="op-toggle-label">
+            <strong><i class="fas fa-assistive-listening-systems" style="color:#f59e0b; margin-right:5px;"></i>RBT — İşitme/Konuşma Engelli</strong>
+            <small>Müşteri Özel Kategorisi: İşitme ve Konuşma Engelli/yakını + Süresiz indirim seçilir.</small>
+          </div>
+          <label class="op-switch">
+            <input type="checkbox" id="opt-hearing-impaired">
+            <span class="op-slider"></span>
+          </label>
         </div>
 
         <!-- Seçili Hat Özeti + Başlat Butonları -->
@@ -311,9 +352,27 @@
   <div class="card multi-iccid-card">
     <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
       <h3><i class="fas fa-layer-group" style="color: var(--primary);"></i> Temiz Hat Havuzu</h3>
-      <span class="badge badge-info" id="multi-pool-count">0 Temiz Hat</span>
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <button type="button" id="btn-select-recent-cleaned" onclick="selectRecentCleanedLines()" style="display:none; padding:3px 9px; border-radius:99px; border:1px solid rgba(245,158,11,0.45); background:rgba(245,158,11,0.14); color:#fbbf24; font-size:0.73rem; font-weight:600; cursor:pointer;" title="Data Kontrol'de son temizliğe gönderdiğiniz hatları seç">
+          <i class="fas fa-broom"></i> Son Temizlenenler (<span id="recent-cleaned-count">0</span>)
+        </button>
+        <span class="badge badge-info" id="multi-pool-count">0 Temiz Hat</span>
+      </div>
     </div>
     <div class="card-body" style="display: flex; flex-direction: column; gap: 10px; padding: 14px;">
+      <!-- Data Kontrol'den Gelen Seçili Hatlar Bilgi Bandı -->
+      <div id="dc-preselect-banner" style="display:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 11px; border-radius:9px; background:rgba(0,212,255,0.1); border:1px solid rgba(0,212,255,0.38); font-size:0.78rem; color:#bae6fd;">
+        <span><i class="fas fa-star" style="color:#00d4ff; margin-right:5px;"></i><span id="dc-preselect-text">Data Kontrol'den seçili hatlar yüklendi.</span></span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" id="btn-pool-only-selected" onclick="togglePoolOnlySelected()" style="padding:2px 8px; border-radius:6px; border:1px solid rgba(0,212,255,0.45); background:rgba(0,212,255,0.16); color:#fff; font-size:0.72rem; cursor:pointer; font-weight:600;">
+            Sadece Seçilenler
+          </button>
+          <button type="button" onclick="clearPreselectedAndSelection()" style="background:none; border:none; color:#94a3b8; font-size:0.72rem; cursor:pointer; text-decoration:underline;">
+            Temizle
+          </button>
+        </div>
+      </div>
+
       <!-- Pos/Pre + Kullanıcı Filtreleri -->
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <select id="pool-pospre-filter" onchange="renderPoolList()" style="flex: 1; min-width: 120px; font-size: 12.5px; padding: 6px 10px;">
@@ -345,10 +404,10 @@
       <!-- Hat Listesi -->
       <div id="pool-list-container" style="max-height: 330px; overflow-y: auto; border: 1px solid var(--surface-border); border-radius: var(--radius-sm); padding: 6px; display: flex; flex-direction: column; gap: 5px; background: var(--bg);"></div>
 
-      <!-- Manuel ICCID Ekleme (Havuzda olmayan özel ICCID için) -->
+      <!-- Manuel ICCID veya MSISDN Ekleme (BSCS DB'den otomatik ICCID çeker) -->
       <div style="display: flex; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.07);">
-        <input type="text" id="manual-iccid-input" name="op_manual_iccid_nofill" autocomplete="off" placeholder="Listede olmayan 19-20 haneli ICCID ekle..." maxlength="20" style="flex:1; font-size: 12px; font-family: monospace; height: 33px; padding: 4px 10px;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); addManualIccidToPool(); }">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="addManualIccidToPool()" style="white-space: nowrap;">
+        <input type="text" id="manual-iccid-input" name="op_manual_iccid_nofill" autocomplete="off" placeholder="Listede olmayan ICCID (19-20 hane) veya MSISDN (5xx...) ekle..." maxlength="20" style="flex:1; font-size: 12px; font-family: monospace; height: 33px; padding: 4px 10px;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); addManualIccidToPool(); }">
+        <button type="button" id="btn-manual-add-line" class="btn btn-secondary btn-sm" onclick="addManualIccidToPool()" style="white-space: nowrap;">
           <i class="fas fa-plus"></i> Ekle
         </button>
       </div>
@@ -466,6 +525,9 @@
 <script>
   let allPoolLines = {{ (test_lines or []) | tojson }};
   let selectedPoolIccids = new Set();
+  let poolOnlySelected = false;
+  let recentCleanedLines = [];
+  let dcImportedIccids = new Set();
   let activeTaskId = null;
   let pollInterval = null;
   let logOffset = 0;
@@ -580,33 +642,177 @@
       nr: document.getElementById('opt-nr').checked,
       volte: document.getElementById('opt-volte').checked,
       vowifi: document.getElementById('opt-vowifi').checked,
+      hearing_impaired: Boolean(document.getElementById('opt-hearing-impaired')?.checked),
     };
   }
 
   // ===================== TEMİZ HAT HAVUZU =====================
 
+  function ensureLinesInPool(linesToAdd, tagSource) {
+    const existingMap = new Map(allPoolLines.map(l => [String(l.iccid || ''), l]));
+    (linesToAdd || []).forEach(it => {
+      const ic = String(it.iccid || '').trim();
+      if (!ic) return;
+      if (!existingMap.has(ic)) {
+        const obj = {
+          iccid: ic,
+          msisdn: String(it.msisdn || ic),
+          pos_pre: it.pos_pre || 'Pos',
+          owner: it.owner || 'Data Kontrol',
+          _tag: tagSource || 'dc'
+        };
+        allPoolLines.unshift(obj);
+        existingMap.set(ic, obj);
+      } else if (tagSource) {
+        existingMap.get(ic)._tag = tagSource;
+      }
+    });
+  }
+
+  function loadDataControlSelections() {
+    // 1. Son temizlenen hatları yükle
+    try {
+      const rawClean = localStorage.getItem('dc_recent_cleaned_lines');
+      if (rawClean) {
+        const parsed = JSON.parse(rawClean);
+        if (Array.isArray(parsed) && parsed.length) {
+          recentCleanedLines = parsed.filter(x => x && x.iccid);
+        }
+      }
+    } catch (_) {}
+
+    const cleanBtn = document.getElementById('btn-select-recent-cleaned');
+    const cleanCnt = document.getElementById('recent-cleaned-count');
+    if (cleanBtn && cleanCnt && recentCleanedLines.length > 0) {
+      cleanCnt.textContent = recentCleanedLines.length;
+      cleanBtn.style.display = 'inline-flex';
+    }
+
+    // 2. Doğrudan "Aktivasyona Gönder" ile gelen veya Data Kontrol'de seçili bırakılan hatları yükle
+    let imported = [];
+    let fromButton = false;
+    try {
+      const rawPre = localStorage.getItem('opera_preselected_lines');
+      if (rawPre) {
+        const parsed = JSON.parse(rawPre);
+        if (Array.isArray(parsed) && parsed.length) {
+          imported = parsed.filter(x => x && x.iccid);
+          fromButton = true;
+        }
+        localStorage.removeItem('opera_preselected_lines');
+      }
+    } catch (_) {}
+
+    if (!imported.length) {
+      try {
+        const rawSel = localStorage.getItem('dc_selected_lines');
+        if (rawSel) {
+          const parsed = JSON.parse(rawSel);
+          if (Array.isArray(parsed) && parsed.length) {
+            imported = parsed.filter(x => x && x.iccid);
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (imported.length > 0) {
+      ensureLinesInPool(imported, 'dc');
+      imported.forEach(x => {
+        const ic = String(x.iccid);
+        selectedPoolIccids.add(ic);
+        dcImportedIccids.add(ic);
+      });
+      // Seçili hatların Pos/Pre tipine göre filtrenin onları gizlememesini sağla
+      const ppSel = document.getElementById('pool-pospre-filter');
+      if (ppSel) {
+        const types = new Set(imported.map(x => x.pos_pre || 'Pos'));
+        if (types.size > 1 || !types.has(ppSel.value)) {
+          ppSel.value = 'all';
+        }
+      }
+      if (fromButton) {
+        poolOnlySelected = true;
+      }
+      const banner = document.getElementById('dc-preselect-banner');
+      const bTxt = document.getElementById('dc-preselect-text');
+      if (banner && bTxt) {
+        banner.style.display = 'flex';
+        bTxt.textContent = fromButton
+          ? `Data Kontrol'den gönderilen ${imported.length} hat hazır işaretlendi.`
+          : `Data Kontrol'de seçili olan ${imported.length} hat otomatik işaretlendi.`;
+      }
+    }
+  }
+
+  function selectRecentCleanedLines() {
+    if (!recentCleanedLines.length) return;
+    ensureLinesInPool(recentCleanedLines, 'cleaned');
+    recentCleanedLines.forEach(x => selectedPoolIccids.add(String(x.iccid)));
+    document.getElementById('pool-pospre-filter').value = 'all';
+    poolOnlySelected = true;
+    const banner = document.getElementById('dc-preselect-banner');
+    const bTxt = document.getElementById('dc-preselect-text');
+    if (banner && bTxt) {
+      banner.style.display = 'flex';
+      bTxt.textContent = `Son temizliğe gönderilen ${recentCleanedLines.length} hat seçildi.`;
+    }
+    renderPoolList();
+    showToast(`Son temizlenen ${recentCleanedLines.length} hat seçildi.`, 'success');
+  }
+
+  function togglePoolOnlySelected() {
+    poolOnlySelected = !poolOnlySelected;
+    renderPoolList();
+  }
+
+  function clearPreselectedAndSelection() {
+    selectedPoolIccids.clear();
+    dcImportedIccids.clear();
+    poolOnlySelected = false;
+    try { localStorage.removeItem('dc_selected_lines'); } catch (_) {}
+    const banner = document.getElementById('dc-preselect-banner');
+    if (banner) banner.style.display = 'none';
+    renderPoolList();
+  }
+
   function getFilteredPoolLines() {
     const pp = document.getElementById('pool-pospre-filter').value;
     const owner = document.getElementById('pool-owner-filter').value;
     const q = (document.getElementById('pool-search-input').value || '').trim().toLowerCase();
-    return allPoolLines.filter(line => {
-      if (pp !== 'all' && (line.pos_pre || '-') !== pp) return false;
-      if (owner !== 'all' && (line.owner || '') !== owner) return false;
+    const list = allPoolLines.filter(line => {
+      const ic = String(line.iccid || '');
+      if (poolOnlySelected && !selectedPoolIccids.has(ic)) return false;
+      if (!poolOnlySelected) {
+        if (pp !== 'all' && (line.pos_pre || '-') !== pp) return false;
+        if (owner !== 'all' && (line.owner || '') !== owner) return false;
+      }
       if (q) {
         const hay = `${line.msisdn || ''} ${line.iccid || ''} ${line.owner || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+    // Seçili hatları her zaman listenin en üstünde göster
+    list.sort((a, b) => {
+      const sa = selectedPoolIccids.has(String(a.iccid || '')) ? 0 : 1;
+      const sb = selectedPoolIccids.has(String(b.iccid || '')) ? 0 : 1;
+      return sa - sb;
+    });
+    return list;
   }
 
   function renderPoolList() {
     const box = document.getElementById('pool-list-container');
     const filtered = getFilteredPoolLines();
-    document.getElementById('multi-pool-count').textContent = `${filtered.length} Temiz Hat`;
+    document.getElementById('multi-pool-count').textContent = `${filtered.length} Hat`;
+
+    const onlyBtn = document.getElementById('btn-pool-only-selected');
+    if (onlyBtn) {
+      onlyBtn.textContent = poolOnlySelected ? 'Tüm Havuzu Göster' : `Sadece Seçilenler (${selectedPoolIccids.size})`;
+    }
 
     if (!filtered.length) {
-      box.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:0.8rem;">Filtreye uygun temiz hat bulunamadı.</div>';
+      box.innerHTML = '<div style="padding:18px; text-align:center; color:#64748b; font-size:0.8rem;">Filtreye uygun hat bulunamadı.</div>';
       updateStartButtonUI();
       return;
     }
@@ -618,6 +824,11 @@
       const ppStyle = pp === 'Pos'
         ? 'background:rgba(99,102,241,0.18);color:#a5b4fc;border:1px solid rgba(99,102,241,0.35);'
         : 'background:rgba(245,158,11,0.18);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);';
+      const srcTag = line._tag === 'cleaned'
+        ? '<span class="badge" style="font-size:0.65rem;padding:1px 5px;background:rgba(245,158,11,0.18);color:#fbbf24;">Temizlenen</span>'
+        : (dcImportedIccids.has(iccid)
+            ? '<span class="badge" style="font-size:0.65rem;padding:1px 5px;background:rgba(0,212,255,0.18);color:#7dd3fc;">★ Seçili</span>'
+            : '');
       return `
         <div class="pool-item ${isSel ? 'selected' : ''}" onclick="togglePoolItem('${esc(iccid)}')">
           <input type="checkbox" ${isSel ? 'checked' : ''} onclick="event.stopPropagation(); togglePoolItem('${esc(iccid)}')">
@@ -625,6 +836,7 @@
             <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
               <strong style="font-family:monospace; font-size:0.84rem; color:#f1f5f9;">${esc(line.msisdn || iccid)}</strong>
               <div style="display:flex; gap:4px; align-items:center;">
+                ${srcTag}
                 <span class="badge" style="font-size:0.68rem; padding:1px 6px; ${ppStyle}">${esc(pp)}</span>
                 <span style="font-size:0.7rem; color:#94a3b8;">${esc(line.owner || 'Manuel')}</span>
               </div>
@@ -653,26 +865,76 @@
     renderPoolList();
   }
 
-  function addManualIccidToPool() {
+  async function addManualIccidToPool() {
     const inp = document.getElementById('manual-iccid-input');
-    const val = (inp.value || '').trim();
-    if (!/^\d{19,20}$/.test(val)) {
-      showToast('ICCID 19-20 haneli rakam olmalıdır.', 'error');
+    const btn = document.getElementById('btn-manual-add-line');
+    const raw = (inp.value || '').replace(/\D/g, '').trim();
+    if (!(/^\d{19,20}$/.test(raw) || /^\d{10,12}$/.test(raw))) {
+      showToast('19-20 haneli ICCID veya 10-12 haneli MSISDN (5xx...) girin.', 'error');
       return;
     }
-    if (!allPoolLines.some(l => String(l.iccid) === val)) {
-      const pp = document.getElementById('pool-pospre-filter').value;
-      allPoolLines.unshift({
-        iccid: val,
-        msisdn: val,
-        pos_pre: pp === 'Pre' ? 'Pre' : 'Pos',
-        owner: 'Manuel'
-      });
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Aranıyor...';
     }
-    selectedPoolIccids.add(val);
-    inp.value = '';
-    renderPoolList();
-    showToast('Manuel ICCID eklendi ve seçildi.', 'success');
+    try {
+      const resp = await fetch('/api/opera/resolve-line', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: raw })
+      });
+      const json = await resp.json();
+      if (!json.success || !json.data || !json.data.iccid) {
+        showToast(json.error || 'Hat bilgisi bulunamadı.', 'error');
+        return;
+      }
+
+      const d = json.data;
+      const iccid = String(d.iccid);
+      const ppFilter = document.getElementById('pool-pospre-filter');
+      const fallbackPP = (ppFilter && ppFilter.value === 'Pre') ? 'Pre' : 'Pos';
+      const resolvedPP = (d.pos_pre === 'Pre' || d.pos_pre === 'Pos') ? d.pos_pre : fallbackPP;
+
+      const existing = allPoolLines.find(l => String(l.iccid) === iccid);
+      if (!existing) {
+        allPoolLines.unshift({
+          iccid: iccid,
+          msisdn: d.msisdn || iccid,
+          pos_pre: resolvedPP,
+          owner: d.owner || 'Manuel'
+        });
+      } else if (d.pos_pre === 'Pre' || d.pos_pre === 'Pos') {
+        existing.pos_pre = d.pos_pre;
+      }
+      // Eklenen hattın filtre yüzünden gizlenmemesini sağla
+      if (ppFilter && ppFilter.value !== 'all' && ppFilter.value !== resolvedPP) {
+        ppFilter.value = 'all';
+      }
+      const ownerFilter = document.getElementById('pool-owner-filter');
+      if (ownerFilter && ownerFilter.value !== 'all') {
+        ownerFilter.value = 'all';
+      }
+
+      selectedPoolIccids.add(iccid);
+      inp.value = '';
+      renderPoolList();
+
+      const ppLabel = resolvedPP === 'Pre' ? 'Faturasız (Pre)' : 'Faturalı (Pos)';
+      const srcMsg = d.source === 'bscs'
+        ? `${d.msisdn} → BSCS DB'den çekildi [${ppLabel}] ve seçildi.`
+        : (d.source === 'cache'
+            ? `${d.msisdn} havuzdan bulundu [${ppLabel}] ve seçildi.`
+            : `Manuel ICCID [${ppLabel}] eklendi ve seçildi.`);
+      showToast(srcMsg, 'success');
+    } catch (e) {
+      showToast('Bağlantı hatası: ' + e.message, 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-plus"></i> Ekle';
+      }
+    }
   }
 
   function updateStartButtonUI() {
@@ -798,9 +1060,10 @@
       }
       const d = res.data;
       const pct = Math.min(100, Math.max(0, Number(d.progress || 0)));
+      const linePct = Math.min(100, Math.max(0, Number(d.line_progress ?? d.progress ?? 0)));
       document.getElementById('progress-fill').style.width = pct + '%';
       document.getElementById('progress-text').textContent = '%' + pct;
-      updateStepper(pct, d.status);
+      updateStepper(linePct, d.status);
 
       const badge = document.getElementById('status-badge');
       const msgEl = document.getElementById('status-message');
@@ -980,6 +1243,7 @@
 
   // Sayfa ilk yüklemesi
   document.addEventListener('DOMContentLoaded', () => {
+    loadDataControlSelections();
     renderPoolList();
     loadOperaHistory();
     const savedTask = localStorage.getItem('active_opera_task_id');

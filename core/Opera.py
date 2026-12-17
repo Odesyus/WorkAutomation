@@ -90,7 +90,7 @@ def run(playwright: Playwright, TCKN, DT, ICCID, progress=None, options=None):
     # Pre -> Faturasız, diğer tüm durumlar (Pos / bilinmiyor) -> Faturalı
     is_prepaid = str(POS_PRE or "").strip().lower() in ["pre", "prepaid", "faturasız", "faturasiz"]
     HAT_TIPI = "Faturasız Hat" if is_prepaid else "Faturalı Hat"
-    NR = bool(opts.get('nr', False))
+    NR = bool(opts.get('nr', True))
     VoLTE = bool(opts.get('volte', True))
     VoWifi = bool(opts.get('vowifi', True))
     LTE = bool(opts.get('lte', True)) or NR or VoLTE or VoWifi
@@ -470,6 +470,77 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
             page.get_by_role("textbox", name=re.compile(r"İrtibat Telefon Numarası 1", re.I)).first.fill("5333333333")
     except Exception:
         pass
+
+    # RBT - İşitme ve Konuşma Engelli Özel Müşteri Kategorisi (İsteğe bağlı)
+    if bool(opts.get('hearing_impaired', False)):
+        report(25, "Özel Kategori seçiliyor (İşitme ve Konuşma Engelli / Süresiz)...")
+        ozel_ok = False
+        for _ozel_try in range(3):
+            try:
+                wait_glasspane()
+                cb_ozel = page.locator("input[name$=':sbc54'], input[id*='sbc54::content']").first
+                if cb_ozel.count() == 0:
+                    cb_ozel = page.get_by_label(re.compile(r"Müşteri Özel Kategoride mi", re.I)).first
+                cb_ozel.scroll_into_view_if_needed()
+                if not cb_ozel.is_checked():
+                    cb_ozel.check()
+                    cb_ozel.dispatch_event("change")
+                    cb_ozel.press("Tab")
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=5000)
+                    except Exception:
+                        pass
+                    wait_glasspane()
+
+                sel_kat = page.locator("select[name$=':soc19'], select[id*='soc19::content']").first
+                if sel_kat.count() == 0:
+                    sel_kat = page.get_by_label(re.compile(r"Müşteri Özel Kategorisi", re.I)).first
+                expect(sel_kat).to_be_visible(timeout=10000)
+                sel_kat.scroll_into_view_if_needed()
+                sel_kat.focus()
+                if _ozel_try > 0:
+                    try:
+                        sel_kat.select_option(index=0)
+                        sel_kat.dispatch_event("change")
+                        sel_kat.press("Tab")
+                        wait_glasspane()
+                    except Exception:
+                        pass
+                try:
+                    sel_kat.select_option(label="İşitme ve Konuşma Engelli/yakını")
+                except Exception:
+                    sel_kat.select_option(value="1")
+                sel_kat.dispatch_event("change")
+                sel_kat.press("Tab")
+                try:
+                    page.wait_for_load_state("networkidle", timeout=5000)
+                except Exception:
+                    pass
+                wait_glasspane()
+
+                cb_suresiz = page.locator("input[name$=':sbc5461'], input[id*='sbc5461::content']").first
+                if cb_suresiz.count() == 0:
+                    cb_suresiz = page.get_by_label(re.compile(r"Süresiz indirim uygulansın mı", re.I)).first
+                expect(cb_suresiz).to_be_visible(timeout=10000)
+                cb_suresiz.scroll_into_view_if_needed()
+                if not cb_suresiz.is_checked():
+                    cb_suresiz.check()
+                    cb_suresiz.dispatch_event("change")
+                    cb_suresiz.press("Tab")
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=5000)
+                    except Exception:
+                        pass
+                    wait_glasspane()
+                if cb_suresiz.is_checked():
+                    ozel_ok = True
+                    print("[ÖZEL KATEGORİ] İşitme ve Konuşma Engelli/yakını + Süresiz indirim seçildi.", flush=True)
+                    break
+            except Exception as e:
+                print(f"[ÖZEL KATEGORİ DENEME {_ozel_try + 1}] {e}", flush=True)
+                page.wait_for_timeout(1000)
+        if not ozel_ok:
+            raise RuntimeError("Müşteri Özel Kategorisi (İşitme ve Konuşma Engelli + Süresiz) seçilemedi.")
 
     # "Hat Tipi ve Numara Seçimi" ekranına geçiş (OTP ve doğrulama pencerelerini hızlıca aş)
     report(30, "Hat Tipi ve Numara Seçimi ekranına geçiliyor...")
