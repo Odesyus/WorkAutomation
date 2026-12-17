@@ -57,12 +57,12 @@ MERNS_DB = {
     'dsn': '10.248.71.115:1521/MERNIST'
 }
 
-# SSH Sunucu Bilgileri (Ortak)
+# SSH Sunucu Bilgileri (Kullanıcı tarafından yerel config'e eklenir)
 SSH_CONFIG = {
-    'host': '10.132.1.111',
+    'host': '',
     'port': 22,
-    'username': 'cdpadmin',
-    'password': 'cdpadmin123',
+    'username': '',
+    'password': '',
     'timeout': 15
 }
 
