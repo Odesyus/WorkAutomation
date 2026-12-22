@@ -1,5 +1,6 @@
 import re
 import sys
+import threading
 
 try:
     if hasattr(sys.stdout, 'reconfigure'):
@@ -24,6 +25,7 @@ from core import db_service as OTP
 from core import config
 
 DEFAULT_TIMEOUT = 150000  # 150 saniye (2.5 dk - yavaş Opera geçişleri için)
+_SOZLESME_OZETI_LOCK = threading.Lock()  # Paralel aktivasyonda sadece %85 Sözleşme Özeti adımını sıraya alır
 
 
 def main():
@@ -458,16 +460,17 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
     except Exception:
         pass
 
+    contact_phone = str(opts.get('contact_phone') or '5333333333').strip()
     try:
         tel_box = page.locator("input[id*='mt1123'], input[name*='mt1123']").first
         if tel_box.count() > 0 and tel_box.is_visible():
             tel_box.click()
-            tel_box.fill("5333333333")
+            tel_box.fill(contact_phone)
             tel_box.dispatch_event("input")
             tel_box.dispatch_event("change")
             tel_box.press("Tab")
         else:
-            page.get_by_role("textbox", name=re.compile(r"İrtibat Telefon Numarası 1", re.I)).first.fill("5333333333")
+            page.get_by_role("textbox", name=re.compile(r"İrtibat Telefon Numarası 1", re.I)).first.fill(contact_phone)
     except Exception:
         pass
 
@@ -1354,48 +1357,72 @@ def _execute_opera_flow(page, context, browser, TCKN, DT, ICCID, MSISDN, GSM, WC
 
     expect(page.get_by_role("button", name="Sözleşme Özeti Gönder")).to_be_visible(timeout=DEFAULT_TIMEOUT)
     report(85, "Sözleşme özeti gönderiliyor...")
-    sozlesme_frame = page.locator("iframe[title=\"İçerik\"]").content_frame
-    for _soz_try in range(4):
-        wait_glasspane()
-        click_any_visible_tamam()
-        try:
-            page.get_by_role("button", name="Sözleşme Özeti Gönder").click(force=True, timeout=5000)
-        except Exception:
-            pass
-        wait_glasspane()
-        try:
-            expect(sozlesme_frame.get_by_text("Gsm No", exact=True)).to_be_visible(timeout=8000)
-            break
-        except Exception:
-            pass
+    _soz_lock = opts.get("sozlesme_lock") or _SOZLESME_OZETI_LOCK
+    with _soz_lock:
+        sozlesme_frame = page.locator("iframe[title=\"İçerik\"]").content_frame
+        for _soz_try in range(4):
+            wait_glasspane()
+            click_any_visible_tamam()
+            try:
+                page.get_by_role("button", name="Sözleşme Özeti Gönder").click(force=True, timeout=5000)
+            except Exception:
+                pass
+            wait_glasspane()
+            try:
+                expect(sozlesme_frame.get_by_text("Gsm No", exact=True)).to_be_visible(timeout=8000)
+                break
+            except Exception:
+                pass
 
-    expect(sozlesme_frame.get_by_text("Gsm No", exact=True)).to_be_visible(timeout=DEFAULT_TIMEOUT)
-    gsm_select = sozlesme_frame.get_by_label("Gsm No", exact=True)
-    gsm_select.focus()
-    gsm_select.press("ArrowDown")
-    gsm_select.press("Tab")
-    gonder_btn = sozlesme_frame.get_by_role("button", name="Sözleşme Özeti Gönder")
-    try:
-        expect(gonder_btn).to_be_enabled(timeout=3000)
-    except Exception:
+        expect(sozlesme_frame.get_by_text("Gsm No", exact=True)).to_be_visible(timeout=DEFAULT_TIMEOUT)
+        gsm_select = sozlesme_frame.get_by_label("Gsm No", exact=True)
+        gonder_btn = sozlesme_frame.get_by_role("button", name="Sözleşme Özeti Gönder")
+
+        for _gsm_try in range(3):
+            try:
+                wait_glasspane()
+                if _gsm_try == 0:
+                    gsm_select.focus()
+                    gsm_select.press("ArrowDown")
+                    gsm_select.press("Tab")
+                else:
+                    # Önce index=0'a çekip sonra tekrar index=1 seç ki ADF change eventi kesin tetiklensin
+                    gsm_select.focus()
+                    try:
+                        gsm_select.select_option(index=0)
+                        gsm_select.dispatch_event("change")
+                        gsm_select.press("Tab")
+                        wait_glasspane()
+                    except Exception:
+                        pass
+                    try:
+                        gsm_select.select_option(index=1)
+                    except Exception:
+                        gsm_select.select_option("0")
+                    gsm_select.dispatch_event("change")
+                    gsm_select.press("Tab")
+                try:
+                    page.wait_for_load_state("networkidle", timeout=6000)
+                except Exception:
+                    pass
+                wait_glasspane()
+                expect(gonder_btn).to_be_enabled(timeout=15000)
+                break
+            except Exception as _ge:
+                print(f"[SÖZLEŞME ÖZETİ GSM SEÇİM DENEME {_gsm_try + 1}] {_ge}", flush=True)
+
+        expect(gonder_btn).to_be_enabled(timeout=DEFAULT_TIMEOUT)
+        gonder_btn.click()
+        expect(page.locator("td").filter(has_text=re.compile(r"Sözleşme\s*özetinin\s*görüntü", re.IGNORECASE)).first).to_be_visible(timeout=DEFAULT_TIMEOUT)
         try:
-            gsm_select.select_option(index=1)
+            page.get_by_role("link", name="Kapat").click(timeout=3000)
         except Exception:
-            gsm_select.select_option("0")
-        gsm_select.dispatch_event("change")
-        gsm_select.press("Tab")
-    expect(gonder_btn).to_be_enabled(timeout=DEFAULT_TIMEOUT)
-    gonder_btn.click()
-    expect(page.locator("td").filter(has_text=re.compile(r"Sözleşme\s*özetinin\s*görüntü", re.IGNORECASE)).first).to_be_visible(timeout=DEFAULT_TIMEOUT)
-    try:
-        page.get_by_role("link", name="Kapat").click(timeout=3000)
-    except Exception:
-        page.get_by_role("button", name="Kapat").click(timeout=3000)
-    wait_glasspane()
-    page.get_by_role("button", name="Aktivasyona Devam Et").click()
-    expect(page.locator("td").filter(has_text=re.compile(r"Bilgi\s*Aktivasyon", re.IGNORECASE)).first).to_be_visible(timeout=DEFAULT_TIMEOUT)
-    wait_glasspane()
-    page.get_by_role("button", name="Tamam").click()
+            page.get_by_role("button", name="Kapat").click(timeout=3000)
+        wait_glasspane()
+        page.get_by_role("button", name="Aktivasyona Devam Et").click()
+        expect(page.locator("td").filter(has_text=re.compile(r"Bilgi\s*Aktivasyon", re.IGNORECASE)).first).to_be_visible(timeout=DEFAULT_TIMEOUT)
+        wait_glasspane()
+        page.get_by_role("button", name="Tamam").click()
     page.get_by_text("Kimlik Doğrulama Yapılmasın").click()
     page.get_by_role("radio", name="Kimlik Doğrulama Yapılmasın").check()
     report(92, "Sözleşme çıktısı alınıyor...")

@@ -76,8 +76,8 @@ URLS = {
     'testportal': 'https://testportal'
 }
 
-# Ekip İçi Ortak Hat Rezervasyonu (Firebase Realtime Database)
-FIREBASE_RTDB_URL = 'https://test-otomasyon-dashboard-db-default-rtdb.europe-west1.firebasedatabase.app'
+# Ekip İçi Ortak Domain Paylaşım Klasörü (Hat Kilitleri, Ekip İşlem Logu & Otomatik Excel Özeti)
+SHARED_DATA_DIR = r"\\s0002stgc.turktelekom.intra\Urun_Servis_Test$\Urun_Servis_Test\_OtomasyonData"
 
 # Opera Kullanıcıları (Ortak / Koda gömülü)
 OPERA_USERS = {

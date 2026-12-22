@@ -6,3 +6,4 @@ pycryptodome
 pymysql
 pymssql
 requests
+openpyxl

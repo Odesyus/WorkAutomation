@@ -11,8 +11,8 @@ import webbrowser
 from datetime import timedelta
 from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for, send_from_directory
 
-from core import config, db_service, doc_indexer
-from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, assistant_module, ssh_log_module, db_console_module, reservation_module, notification_module
+from core import config, db_service
+from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, ssh_log_module, db_console_module, reservation_module, notification_module, activity_log_module
 
 app = Flask(
     __name__,
@@ -218,6 +218,11 @@ def settings_page():
     )
 
 
+@app.route('/activity-log')
+def activity_log_page():
+    return render_template('activity_log.html', active_page='activity_log')
+
+
 @app.route('/api/settings/save', methods=['POST'])
 def api_settings_save():
     d = body()
@@ -382,6 +387,9 @@ def api_opera_start():
     if not re.fullmatch(r'\d{19,20}', iccid_no):
         return fail('ICCID 19-20 haneli rakam olmalı.')
 
+    cur_name, cur_sicil = _get_active_operator()
+    options['operator_name'] = cur_name
+    options['operator_sicil'] = cur_sicil
     task_id = opera_module.start_activation(tckn, dt, iccid_no, options=options)
     return ok({'task_id': task_id, 'tckn': tckn, 'dt': dt}, message='Aktivasyon başlatıldı.')
 
@@ -430,6 +438,9 @@ def api_opera_start_multi():
     if pos_pre:
         options['pos_pre'] = pos_pre
 
+    cur_name, cur_sicil = _get_active_operator()
+    options['operator_name'] = cur_name
+    options['operator_sicil'] = cur_sicil
     task_id = opera_module.start_multi_activation(valid_items, options=options)
     return ok({'task_id': task_id, 'count': len(valid_items)}, message=f'{len(valid_items)} hat için çoklu aktivasyon başlatıldı.')
 
@@ -445,7 +456,9 @@ def api_opera_status(task_id):
 
 @app.route('/api/opera/stop/<task_id>', methods=['POST'])
 def api_opera_stop(task_id):
-    result = opera_module.stop_activation(task_id)
+    d = body()
+    line_index = d.get('line_index') if isinstance(d, dict) else None
+    result = opera_module.stop_activation(task_id, line_index=line_index)
     if result['success']:
         return ok(None, message=result['message'])
     return fail(result['error'])
@@ -453,9 +466,11 @@ def api_opera_stop(task_id):
 
 @app.route('/api/opera/screenshot/<task_id>', methods=['POST'])
 def api_opera_screenshot(task_id):
-    result = opera_module.take_task_screenshot(task_id)
+    d = body()
+    line_index = d.get('line_index') if isinstance(d, dict) else None
+    result = opera_module.take_task_screenshot(task_id, line_index=line_index)
     if result['success']:
-        return ok({'screenshot_url': result['screenshot_url']})
+        return ok({'screenshot_url': result['screenshot_url'], 'msisdn': result.get('msisdn', '')})
     return fail(result['error'])
 
 
@@ -607,6 +622,12 @@ def api_iccid_clean():
                 reservation_module.unlock_lines(cleaned_list)
             except Exception:
                 pass
+            _audit_msisdns(
+                'cleaning',
+                'Temizliğe Gönderildi',
+                [{'msisdn': str(m).strip(), 'detail': 'TestPortal temizlik talebi'} for m in cleaned_list],
+                'warning',
+            )
         return ok(result['data'])
     return fail(result['error'], 500)
 
@@ -619,6 +640,37 @@ def _get_active_operator():
     name = str(u.get('name') or saved.get('name') or u.get('user') or saved.get('sicil') or 'Operatör').strip()
     sicil = str(u.get('user') or u.get('sicil') or saved.get('sicil') or '').strip()
     return name, sicil
+
+
+def _audit(category: str, action: str, detail: str = '', status: str = 'info', msisdn: str = ''):
+    try:
+        cur_name, cur_sicil = _get_active_operator()
+        activity_log_module.log_activity(
+            user_name=cur_name,
+            user_sicil=cur_sicil,
+            category=category,
+            action=action,
+            detail=detail,
+            status=status,
+            msisdn=msisdn,
+        )
+    except Exception:
+        pass
+
+
+def _audit_msisdns(category: str, action: str, records: list, status: str = 'info'):
+    try:
+        cur_name, cur_sicil = _get_active_operator()
+        activity_log_module.log_msisdn_activities(
+            user_name=cur_name,
+            user_sicil=cur_sicil,
+            category=category,
+            action=action,
+            records=records,
+            status=status,
+        )
+    except Exception:
+        pass
 
 
 @app.route('/api/reservations/list', methods=['POST'])
@@ -677,6 +729,12 @@ def api_reservations_lock():
     )
     if not res.get('success'):
         return fail(res.get('error', 'Hat kilitlenemedi.'))
+    _audit_msisdns(
+        'lock',
+        'Kullanıma Alındı',
+        [{'msisdn': str(m).strip(), 'detail': f"Not: {note}" if note else f"{hours} saat"} for m in msisdns],
+        'info',
+    )
     return ok(res, message=f"{res['count']} hat sizin adınıza rezerve edildi.")
 
 
@@ -689,6 +747,12 @@ def api_reservations_unlock():
     res = reservation_module.unlock_lines(msisdns)
     if not res.get('success'):
         return fail(res.get('error', 'Kilit kaldırılamadı.'))
+    _audit_msisdns(
+        'lock',
+        'Serbest Bırakıldı',
+        [{'msisdn': str(m).strip(), 'detail': 'Kilit kaldırıldı'} for m in msisdns],
+        'info',
+    )
     return ok(res, message=f"{res['count']} hat serbest bırakıldı.")
 
 
@@ -737,6 +801,7 @@ def api_mdm_register():
         manufacturer=manufacturer,
         model=model
     )
+    _audit('mdm', f"MDM/ES Kayıt ({target.upper()})", f"IMEI: {imei}", 'success', msisdn=msisdn)
     return ok({'task_id': result['task_id']}, message=result['message'])
 
 
@@ -798,84 +863,6 @@ def api_system_apply_update():
     if not res.get('success'):
         return fail(res.get('error', 'Güncelleme uygulanamadı.'), 500)
     return ok(res, message=res.get('message', 'Güncelleme tamamlandı.'))
-
-
-# ----------------------------- Yerel Test Asistanı (AI) -----------------------------
-
-@app.route('/assistant')
-def assistant_page():
-    kb_info = assistant_module.get_documents_list()
-    return render_template('assistant.html', active_page='assistant', kb_info=kb_info)
-
-
-@app.route('/api/assistant/docs', methods=['GET'])
-def api_assistant_docs():
-    return ok(assistant_module.get_documents_list())
-
-
-@app.route('/api/assistant/ask', methods=['POST'])
-def api_assistant_ask():
-    d = body()
-    question = str(d.get('question', '')).strip()
-    doc_id = str(d.get('doc_id', '')).strip() or None
-    context = d.get('context') if isinstance(d.get('context'), dict) else {}
-    allow_web = bool(d.get('allow_web_fallback', False))
-    res = assistant_module.ask_assistant(question, doc_id=doc_id, context=context, allow_web_fallback=allow_web)
-    return ok(res)
-
-
-@app.route('/api/assistant/teach', methods=['POST'])
-def api_assistant_teach():
-    d = body()
-    title = str(d.get('title', '')).strip()
-    answer = str(d.get('answer', '')).strip()
-    system = str(d.get('system', 'genel')).strip()
-    keywords = d.get('keywords', '')
-    res = assistant_module.save_learned_card(title=title, answer=answer, system=system, keywords=keywords)
-    if not res.get('success'):
-        return fail(res.get('error', 'Bilgi kaydedilemedi.'))
-    return ok(res, message='Yeni bilgi veri bankasına kalıcı olarak eklendi.')
-
-
-@app.route('/api/assistant/web-learn', methods=['POST'])
-def api_assistant_web_learn():
-    d = body()
-    question = str(d.get('question', '')).strip()
-    res = assistant_module.search_and_learn_from_web(question, save_to_kb=True)
-    if not res.get('success'):
-        return fail(res.get('error', 'İnternetten teknik bilgi alınamadı.'))
-    return ok(res)
-
-
-@app.route('/api/assistant/learned', methods=['GET'])
-def api_assistant_learned_list():
-    return ok(assistant_module.load_learned_cards())
-
-
-@app.route('/api/assistant/learned/<card_id>', methods=['DELETE'])
-def api_assistant_learned_delete(card_id):
-    deleted = assistant_module.delete_learned_card(card_id)
-    if not deleted:
-        return fail('Kayıt bulunamadı.', 404)
-    return ok({'deleted': card_id}, message='Kayıt veri bankasından silindi.')
-
-
-@app.route('/api/assistant/reindex', methods=['POST'])
-def api_assistant_reindex():
-    try:
-        kb = doc_indexer.build_knowledge_base(run_ocr=True)
-        return ok({
-            'doc_count': kb.get('doc_count', 0),
-            'total_images': kb.get('total_images', 0),
-            'total_sections': kb.get('total_sections', 0)
-        })
-    except Exception as e:
-        return fail(f'Doküman tarama hatası: {e}', 500)
-
-
-@app.route('/api/assistant/image/<path:rel_path>')
-def api_assistant_image(rel_path):
-    return send_from_directory(doc_indexer.KB_IMAGES_DIR, rel_path)
 
 
 # ----------------------------- Web SSH / Canlı Log İzleyici -----------------------------
@@ -1077,6 +1064,7 @@ def api_db_execute():
     )
     if not res.get('success'):
         return fail(res.get('error', 'Sorgu çalıştırılamadı.'))
+    _audit('db', f"DB Sorgusu ({res.get('db_name') or d.get('db_id')})", f"{res.get('row_count', 0)} satır • {res.get('elapsed_ms', 0)} ms", 'info')
     return ok(res, message='Sorgu başarıyla çalıştırıldı.')
 
 
@@ -1169,7 +1157,7 @@ def api_quick_search():
         {'title': 'MDM / ES Cihaz Kayıt', 'url': '/mdm-es', 'icon': 'fa-mobile-alt', 'tag': 'Sayfa'},
         {'title': 'SSH / Canlı Log İzleyici', 'url': '/ssh-logs', 'icon': 'fa-terminal', 'tag': 'Sayfa'},
         {'title': 'DB Sorgu Merkezi', 'url': '/db-console', 'icon': 'fa-database', 'tag': 'Sayfa'},
-        {'title': 'Test Asistanı (AI)', 'url': '/assistant', 'icon': 'fa-robot', 'tag': 'Sayfa'},
+        {'title': 'Ekip İşlem Logu', 'url': '/activity-log', 'icon': 'fa-stream', 'tag': 'Sayfa'},
         {'title': 'Ayarlar', 'url': '/settings', 'icon': 'fa-cog', 'tag': 'Sayfa'},
     ]
 
@@ -1239,6 +1227,26 @@ def api_notifications_read_all():
 def api_notifications_clear():
     notification_module.clear_all()
     return ok({'cleared': True})
+
+
+@app.route('/api/activity-log', methods=['GET'])
+def api_activity_log_list():
+    limit = request.args.get('limit', 40, type=int)
+    category = request.args.get('category', 'all')
+    user_filter = request.args.get('user', 'all')
+    force = request.args.get('force', '0') == '1'
+    return ok(activity_log_module.list_activities(
+        limit=limit,
+        category=category,
+        user_filter=user_filter,
+        force_refresh=force,
+    ))
+
+
+@app.route('/api/activity-log', methods=['DELETE'])
+def api_activity_log_clear():
+    activity_log_module.clear_activities()
+    return ok({'cleared': True}, message='İşlem logu temizlendi.')
 
 
 if __name__ == '__main__':

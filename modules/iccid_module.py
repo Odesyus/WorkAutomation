@@ -42,26 +42,79 @@ BOS_DEGERLER = {
 }
 
 
-def load_cached_lines():
-    """iccid_cache.json dosyasından kayıtlı hatları ve kontrol durumlarını yükler."""
-    with _cache_lock:
-        if not os.path.exists(CACHE_FILE):
-            initial = [dict(item) for item in getattr(config, 'TEST_LINES', [])]
-            _save_cached_lines_unlocked(initial)
-            return initial
+CACHE_BACKUP_FILE = CACHE_FILE + ".bak"
+
+
+def _read_cache_unlocked():
+    """iccid_cache.json dosyasını güvenli okur; bozulmuşsa .bak yedeğinden kurtarır ve ana dosyayı onarır."""
+    if os.path.exists(CACHE_FILE):
         try:
             with open(CACHE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                if isinstance(data, list):
-                    return data
+            if isinstance(data, list) and len(data) > 0:
+                return data
         except Exception as e:
-            print(f"[ICCID CACHE OKUMA HATASI] {e}")
-        return [dict(item) for item in getattr(config, 'TEST_LINES', [])]
+            print(f"[ICCID CACHE OKUMA HATASI (iccid_cache.json)] {e}")
+    if os.path.exists(CACHE_BACKUP_FILE):
+        try:
+            with open(CACHE_BACKUP_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list) and len(data) > 0:
+                # Bozuk ana dosyayı otomatik onar
+                try:
+                    tmp_path = f"{CACHE_FILE}.heal.{os.getpid()}.{threading.get_ident()}"
+                    with open(tmp_path, "w", encoding="utf-8") as hf:
+                        json.dump(data, hf, ensure_ascii=False, indent=2)
+                    os.replace(tmp_path, CACHE_FILE)
+                    print(f"[ICCID CACHE ONARILDI] {len(data)} hat .bak yedeğinden kurtarıldı.")
+                except Exception:
+                    pass
+                return data
+        except Exception as e:
+            print(f"[ICCID CACHE OKUMA HATASI (iccid_cache.json.bak)] {e}")
+    if os.path.exists(CACHE_FILE):
+        try:
+            with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+        except Exception:
+            pass
+    return [dict(item) for item in getattr(config, 'TEST_LINES', [])]
+
+
+def load_cached_lines():
+    """iccid_cache.json dosyasından kayıtlı hatları ve kontrol durumlarını yükler."""
+    with _cache_lock:
+        if not os.path.exists(CACHE_FILE) and not os.path.exists(CACHE_BACKUP_FILE):
+            initial = [dict(item) for item in getattr(config, 'TEST_LINES', [])]
+            _save_cached_lines_unlocked(initial)
+            return initial
+        return _read_cache_unlocked()
 
 
 def _save_cached_lines_unlocked(lines):
-    with open(CACHE_FILE, "w", encoding="utf-8") as f:
+    """Atomic write (temp + os.replace) + otomatik .bak yedeği ile cache bozulmasını engeller."""
+    os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+    tmp_path = f"{CACHE_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(lines, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, CACHE_FILE)
+    if isinstance(lines, list) and len(lines) > 0:
+        try:
+            bak_tmp = f"{CACHE_BACKUP_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+            with open(bak_tmp, "w", encoding="utf-8") as bf:
+                json.dump(lines, bf, ensure_ascii=False, indent=2)
+            os.replace(bak_tmp, CACHE_BACKUP_FILE)
+        except Exception:
+            pass
+        try:
+            from modules import shared_excel_mirror
+            shared_excel_mirror.sync_physical_lines_async(lines)
+        except Exception:
+            pass
 
 
 def save_cached_lines(lines):
@@ -74,15 +127,7 @@ def update_line_status_in_cache(msisdn, status, details):
     """Kontrol edilen bir MSISDN'in Temiz/Kirli sonucunu iccid_cache.json içinde kalıcı olarak günceller."""
     msisdn_str = str(msisdn).strip()
     with _cache_lock:
-        lines = []
-        if os.path.exists(CACHE_FILE):
-            try:
-                with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                    lines = json.load(f)
-            except Exception:
-                lines = [dict(item) for item in getattr(config, 'TEST_LINES', [])]
-        else:
-            lines = [dict(item) for item in getattr(config, 'TEST_LINES', [])]
+        lines = _read_cache_unlocked()
 
         updated = False
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -106,11 +151,8 @@ def mark_iccid_dirty_in_cache(iccid):
     if not iccid_str:
         return
     with _cache_lock:
-        if not os.path.exists(CACHE_FILE):
-            return
         try:
-            with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                lines = json.load(f)
+            lines = _read_cache_unlocked()
             updated = False
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             for item in lines:
@@ -216,11 +258,11 @@ def fetch_iccids(user_ids=None):
 
             for uid in target_ids:
                 owner_name = users_map[uid]['Name']
-                fetched_owners.add(owner_name)
                 raw = ICCID_Func.get_ICCID(p, user_id=uid)
+                user_rows = []
                 for r in raw:
                     if r.get('MSISDN') and r.get('ICCID'):
-                        fetched_data.append({
+                        user_rows.append({
                             'msisdn': r['MSISDN'],
                             'imsi': r['IMSI'],
                             'iccid': r['ICCID'],
@@ -228,18 +270,16 @@ def fetch_iccids(user_ids=None):
                             'type': r.get('TYPE', '-'),
                             'pos_pre': r.get('POS_PRE', '-'),
                         })
+                # Sadece gerçekten veri çekilebildiyse bu kullanıcının eski cache'ini güncelle (boş/timeout durumunda silme!)
+                if user_rows:
+                    fetched_owners.add(owner_name)
+                    fetched_data.extend(user_rows)
+                else:
+                    print(f"[ICCID UYARI] {owner_name} için 0 hat döndü; mevcut cache korunuyor.")
 
         # Mevcut önbellekle birleştir (daha önce kontrol edilmiş MSISDN'lerin status/details bilgisini koru)
         with _cache_lock:
-            existing_lines = []
-            if os.path.exists(CACHE_FILE):
-                try:
-                    with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                        existing_lines = json.load(f)
-                except Exception:
-                    existing_lines = [dict(item) for item in getattr(config, 'TEST_LINES', [])]
-            else:
-                existing_lines = [dict(item) for item in getattr(config, 'TEST_LINES', [])]
+            existing_lines = _read_cache_unlocked()
 
             status_map = {
                 str(item.get('msisdn', '')).strip(): {
@@ -483,13 +523,7 @@ def check_iccids_batch(msisdns, concurrency=10):
         res_map = {r['msisdn']: r for r in results if r.get('success')}
         if res_map:
             with _cache_lock:
-                lines = []
-                if os.path.exists(CACHE_FILE):
-                    try:
-                        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                            lines = json.load(f)
-                    except Exception:
-                        lines = []
+                lines = _read_cache_unlocked()
                 changed = False
                 for item in lines:
                     m = str(item.get('msisdn', '')).strip()
@@ -596,22 +630,20 @@ def add_to_cleaning_queue(msisdns):
 
     # iccid_cache.json dosyasını güncelle
     with _cache_lock:
-        if os.path.exists(CACHE_FILE):
-            try:
-                with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                    lines = json.load(f)
-                updated = False
-                for item in lines:
-                    m = str(item.get('msisdn', '')).strip()
-                    if m in existing_map:
-                        item['status'] = 'cleaning'
-                        item['next_check_at'] = next_check_str
-                        item['cleaned_at'] = now_str
-                        updated = True
-                if updated:
-                    _save_cached_lines_unlocked(lines)
-            except Exception as e:
-                print(f"[CACHE NEXT_CHECK GÜNCELLEME HATASI] {e}")
+        try:
+            lines = _read_cache_unlocked()
+            updated = False
+            for item in lines:
+                m = str(item.get('msisdn', '')).strip()
+                if m in existing_map:
+                    item['status'] = 'cleaning'
+                    item['next_check_at'] = next_check_str
+                    item['cleaned_at'] = now_str
+                    updated = True
+            if updated:
+                _save_cached_lines_unlocked(lines)
+        except Exception as e:
+            print(f"[CACHE NEXT_CHECK GÜNCELLEME HATASI] {e}")
 
     start_cleaning_monitor_if_needed()
 
@@ -669,8 +701,7 @@ def _process_pending_cleaning_checks():
                     pass
                 with _cache_lock:
                     try:
-                        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                            lines = json.load(f)
+                        lines = _read_cache_unlocked()
                         for it in lines:
                             if str(it.get('msisdn', '')).strip() == str(msisdn):
                                 it.pop('next_check_at', None)
@@ -689,8 +720,7 @@ def _process_pending_cleaning_checks():
 
                 with _cache_lock:
                     try:
-                        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                            lines = json.load(f)
+                        lines = _read_cache_unlocked()
                         for it in lines:
                             if str(it.get('msisdn', '')).strip() == str(msisdn):
                                 it['status'] = 'cleaning'
@@ -960,5 +990,6 @@ def clean_iccids(msisdn_list):
         return {'success': False, 'error': f'Temizleme talebi hatası: {str(e).splitlines()[0] if str(e) else e}'}
 
 
-# Modül yüklendiğinde temizlik izleme thread'ini başlat (kuyrukta bekleyen hatlar varsa)
-start_cleaning_monitor_if_needed()
+# Modül yüklendiğinde temizlik izleme thread'ini başlat (Flask debug parent reloader sürecinde çift başlatmayı önle)
+if not (os.environ.get('WERKZEUG_SERVER_FD') and os.environ.get('WERKZEUG_RUN_MAIN') != 'true'):
+    start_cleaning_monitor_if_needed()

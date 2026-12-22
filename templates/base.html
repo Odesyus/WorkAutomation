@@ -55,8 +55,8 @@
             <li class="{{ 'active' if active_page == 'db_console' }}">
                 <a href="/db-console"><i class="fas fa-database"></i><span>DB Sorgu Merkezi</span></a>
             </li>
-            <li class="{{ 'active' if active_page == 'assistant' }}">
-                <a href="/assistant"><i class="fas fa-robot"></i><span>Test Asistanı (AI)</span></a>
+            <li class="{{ 'active' if active_page == 'activity_log' }}">
+                <a href="/activity-log"><i class="fas fa-stream"></i><span>Ekip İşlem Logu</span></a>
             </li>
             <li class="{{ 'active' if active_page == 'settings' }}">
                 <a href="/settings"><i class="fas fa-cog"></i><span>Ayarlar</span></a>
@@ -100,7 +100,6 @@
                 <a href="/mdm-es" class="qnav-pill {{ 'active' if active_page == 'mdm' }}"><i class="fas fa-mobile-alt"></i><span>MDM/ES</span></a>
                 <a href="/ssh-logs" class="qnav-pill {{ 'active' if active_page == 'ssh_logs' }}"><i class="fas fa-terminal"></i><span>SSH</span></a>
                 <a href="/db-console" class="qnav-pill {{ 'active' if active_page == 'db_console' }}"><i class="fas fa-server"></i><span>DB</span></a>
-                <a href="/assistant" class="qnav-pill {{ 'active' if active_page == 'assistant' }}"><i class="fas fa-robot"></i><span>AI</span></a>
             </nav>
 
             <div class="user-info" style="display: flex; align-items: center; gap: 9px;">
@@ -136,18 +135,55 @@
                 </div>
 
                 <!-- Datalarım Paneli -->
-                <button type="button" id="btn-toggle-locks-dock" onclick="toggleGlobalLocksDock()" title="Kullanımdaki Datalarım Panelini Aç / Kapat" style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; border: 1px solid rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.14); color: #e9d5ff; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: all 0.15s; white-space: nowrap;">
+                <button type="button" id="btn-toggle-locks-dock" onclick="toggleGlobalLocksDock()" title="Kullanımdaki Datalarım Panelini Aç / Kapat" style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 99px; border: 1px solid rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.14); color: #e9d5ff; font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: all 0.15s; white-space: nowrap;">
                     <i class="fas fa-lock" style="color: #c084fc;"></i>
                     <span>Datalarım</span>
-                    <span id="topbar-my-locks-badge" style="min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #a855f7; color: #fff; font-size: 0.7rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;">0</span>
+                    <span id="topbar-my-locks-badge" style="min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: #a855f7; color: #fff; font-size: 0.74rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;">0</span>
                 </button>
-                <div style="display: flex; align-items: center; gap: 6px;">
-                    <i class="fas fa-user-circle" style="font-size: 1.18rem; color: var(--primary, #00d4ff);"></i>
-                    <span style="font-weight: 600; font-size: 0.86rem; white-space: nowrap;">{{ (current_user.name or current_user.user or 'Operatör').split(' ')[0] }}</span>
+                <!-- Kullanıcı Profil Açılır Menüsü (Hover + Click) -->
+                <div class="profile-menu-wrap" id="profileMenuWrap">
+                    <button type="button" class="profile-trigger-btn" onclick="toggleProfileDropdown(event)" title="Kullanıcı Menüsü">
+                        <i class="fas fa-user-circle" style="font-size: 1.15rem; color: var(--primary, #00d4ff);"></i>
+                        <span style="font-weight: 600; font-size: 0.84rem; white-space: nowrap;">{{ (current_user.name or current_user.user or 'Operatör').split(' ')[0] }}</span>
+                        <i class="fas fa-chevron-down" style="font-size: 0.65rem; opacity: 0.7;"></i>
+                    </button>
+                    <div id="profileDropdown" class="profile-dropdown" onclick="event.stopPropagation()">
+                        <div class="profile-dd-head">
+                            <div class="profile-dd-name">{{ current_user.name or current_user.user or 'Operatör' }}</div>
+                            {% if current_user.user %}
+                            <div class="profile-dd-sicil">Sicil: {{ current_user.user }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="profile-dd-list">
+                            <a href="/activity-log" class="profile-dd-item {{ 'active' if active_page == 'activity_log' }}">
+                                <i class="fas fa-stream" style="color:#a855f7;"></i>
+                                <span>Ekip İşlem Logu</span>
+                            </a>
+                            <a href="/testportal-users" class="profile-dd-item {{ 'active' if active_page == 'tp_users' }}">
+                                <i class="fas fa-users-cog" style="color:#38bdf8;"></i>
+                                <span>TestPortal User Yönetimi</span>
+                            </a>
+                            <a href="/settings" class="profile-dd-item {{ 'active' if active_page == 'settings' }}">
+                                <i class="fas fa-cog" style="color:#94a3b8;"></i>
+                                <span>Ayarlar</span>
+                            </a>
+                            <div class="profile-dd-sep"></div>
+                            <button type="button" class="profile-dd-item" onclick="toggleCompactMode()">
+                                <i class="fas fa-compress-alt" style="color:#34d399;"></i>
+                                <span id="profile-density-label">Kompakt Görünüm</span>
+                            </button>
+                            <button type="button" class="profile-dd-item" onclick="closeProfileDropdown(); checkSystemUpdates()">
+                                <i class="fas fa-sync-alt" style="color:#00d4ff;"></i>
+                                <span>Güncellemeleri Denetle</span>
+                            </button>
+                            <div class="profile-dd-sep"></div>
+                            <a href="/logout" class="profile-dd-item danger">
+                                <i class="fas fa-sign-out-alt"></i>
+                                <span>Oturumu Kapat</span>
+                            </a>
+                        </div>
+                    </div>
                 </div>
-                <a href="/logout" class="btn btn-ghost btn-sm" title="Oturumu Kapat" style="padding: 4px 7px; border-radius: 6px; font-size: 0.8rem; color: #f87171; display: inline-flex; align-items: center; gap: 4px; text-decoration: none;">
-                    <i class="fas fa-sign-out-alt"></i>
-                </a>
             </div>
         </header>
         <div class="content">
@@ -433,52 +469,158 @@
       .topbar-quick-nav {
         display: flex;
         align-items: center;
-        gap: 4px;
-        background: rgba(15, 23, 42, 0.55);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        gap: 6px;
+        background: rgba(15, 23, 42, 0.62);
+        border: 1px solid rgba(255, 255, 255, 0.1);
         border-radius: 99px;
-        padding: 3px 5px;
-        margin: 0 10px;
+        padding: 5px 8px;
+        margin: 0 12px;
       }
       .qnav-pill {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        padding: 4px 10px;
+        gap: 7px;
+        padding: 7px 15px;
         border-radius: 99px;
-        color: #94a3b8;
-        font-size: 0.77rem;
+        color: #cbd5e1;
+        font-size: 0.88rem;
         font-weight: 600;
         text-decoration: none;
         white-space: nowrap;
         transition: all 0.15s ease;
       }
-      .qnav-pill i { font-size: 0.75rem; opacity: 0.85; }
+      .qnav-pill i { font-size: 0.88rem; opacity: 0.9; }
       .qnav-pill:hover {
-        color: #f8fafc;
-        background: rgba(255, 255, 255, 0.07);
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.09);
       }
       .qnav-pill.active {
-        color: #0f172a;
+        color: #07101f;
         background: linear-gradient(135deg, #00d4ff 0%, #38bdf8 100%);
-        box-shadow: 0 0 12px rgba(0, 212, 255, 0.35);
+        box-shadow: 0 0 14px rgba(0, 212, 255, 0.4);
       }
       .qnav-pill.active i { opacity: 1; }
+      @media (max-width: 1420px) {
+        .qnav-pill { padding: 6px 11px; font-size: 0.82rem; gap: 6px; }
+        .qnav-pill i { font-size: 0.8rem; }
+      }
       @media (max-width: 1180px) {
         .topbar-quick-nav { display: none; }
+      }
+      @media (min-width: 1181px) {
+        #btn-nav-hamburger { display: none !important; }
+      }
+
+      /* Kullanıcı Profil Açılır Menüsü */
+      .profile-menu-wrap {
+        position: relative;
+        padding-bottom: 4px;
+        margin-bottom: -4px;
+      }
+      .profile-trigger-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 13px;
+        border-radius: 99px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(15, 23, 42, 0.65);
+        color: #f1f5f9;
+        font-size: 0.86rem;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .profile-trigger-btn:hover,
+      .profile-menu-wrap:hover .profile-trigger-btn {
+        border-color: rgba(0, 212, 255, 0.55);
+        background: rgba(0, 212, 255, 0.1);
+      }
+      .profile-dropdown {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        right: 0;
+        width: 242px;
+        background: rgba(13, 18, 36, 0.98);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 14px;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
+        backdrop-filter: blur(16px);
+        z-index: 1250;
+        overflow: hidden;
+      }
+      .profile-menu-wrap:hover .profile-dropdown,
+      .profile-dropdown.open {
+        display: block;
+      }
+      .profile-dd-head {
+        padding: 12px 14px 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.02);
+      }
+      .profile-dd-name {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: #f8fafc;
+        line-height: 1.3;
+      }
+      .profile-dd-sicil {
+        font-size: 0.72rem;
+        color: #94a3b8;
+        font-family: 'Consolas', monospace;
+        margin-top: 2px;
+      }
+      .profile-dd-list {
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .profile-dd-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: none;
+        background: transparent;
+        color: #e2e8f0;
+        font-size: 0.81rem;
+        font-weight: 500;
+        text-decoration: none;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.12s, color 0.12s;
+      }
+      .profile-dd-item i { width: 16px; text-align: center; font-size: 0.85rem; }
+      .profile-dd-item:hover,
+      .profile-dd-item.active {
+        background: rgba(0, 212, 255, 0.12);
+        color: #fff;
+      }
+      .profile-dd-item.danger { color: #f87171; }
+      .profile-dd-item.danger:hover {
+        background: rgba(239, 68, 68, 0.16);
+        color: #fecaca;
+      }
+      .profile-dd-sep {
+        height: 1px;
+        background: rgba(255, 255, 255, 0.07);
+        margin: 4px 6px;
       }
 
       /* Global Hızlı Arama Butonu */
       .topbar-search-btn {
         display: inline-flex;
         align-items: center;
-        gap: 7px;
-        padding: 5px 10px;
+        gap: 8px;
+        padding: 7px 13px;
         border-radius: 99px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.14);
         background: rgba(15, 23, 42, 0.65);
         color: #cbd5e1;
-        font-size: 0.78rem;
+        font-size: 0.84rem;
         font-weight: 500;
         cursor: pointer;
         transition: all 0.15s;
@@ -491,8 +633,8 @@
       }
       .topbar-search-btn kbd {
         font-family: 'Consolas', monospace;
-        font-size: 0.68rem;
-        padding: 1px 5px;
+        font-size: 0.72rem;
+        padding: 2px 6px;
         border-radius: 5px;
         background: rgba(255, 255, 255, 0.08);
         border: 1px solid rgba(255, 255, 255, 0.14);
@@ -505,12 +647,13 @@
       /* Canlı Bildirim Zili & Dropdown */
       .topbar-icon-btn {
         position: relative;
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
         background: rgba(15, 23, 42, 0.65);
         color: #cbd5e1;
+        font-size: 0.96rem;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1006,8 +1149,18 @@
         } catch (_) {}
       }
 
+      function toggleProfileDropdown(ev) {
+        if (ev) ev.stopPropagation();
+        document.getElementById('notifDropdown')?.classList.remove('open');
+        document.getElementById('profileDropdown')?.classList.toggle('open');
+      }
+      function closeProfileDropdown() {
+        document.getElementById('profileDropdown')?.classList.remove('open');
+      }
+
       document.addEventListener('click', () => {
         document.getElementById('notifDropdown')?.classList.remove('open');
+        document.getElementById('profileDropdown')?.classList.remove('open');
       });
 
       let _dockItems = [];
@@ -1121,8 +1274,11 @@
       // Kompakt Görünüm (%150 DPI ekranlar için otomatik veya tek tıkla)
       function applyCompactMode(enabled) {
         document.documentElement.classList.toggle('ui-compact', enabled);
+        const txt = enabled ? 'Normal Görünüm' : 'Kompakt Görünüm';
         const lbl = document.getElementById('density-btn-label');
-        if (lbl) lbl.textContent = enabled ? 'Normal Görünüm' : 'Kompakt Görünüm';
+        if (lbl) lbl.textContent = txt;
+        const pLbl = document.getElementById('profile-density-label');
+        if (pLbl) pLbl.textContent = txt;
       }
       function toggleCompactMode() {
         const next = !document.documentElement.classList.contains('ui-compact');

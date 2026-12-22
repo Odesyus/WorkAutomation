@@ -104,6 +104,52 @@ def get_Merns():
     return data
 
 
+def get_Merns_batch(count=1):
+    """Tek Oracle bağlantısıyla MernsDB'den 'count' adet benzersiz (TCKN, DOĞUM TARİHİ) üretir."""
+    username, password, dsn_string = _resolve_db_connection(
+        'merns', config.MERNS_DB.get('dsn', "10.248.71.115:1521/MERNIST")
+    )
+    results = []
+    if not username or not password:
+        print("MERNS veritabanı kullanıcı adı veya şifresi eksik (DB Sorgu Merkezi'nden girin).")
+        return results
+
+    seen_tckns = set()
+    max_attempts = max(count * 4, 6)
+    try:
+        with oracledb.connect(user=username, password=password, dsn=dsn_string) as connection:
+            with connection.cursor() as cursor:
+                cursor.callproc("dbms_output.enable", [100000])
+                status = cursor.var(oracledb.NUMBER)
+                line = cursor.var(oracledb.STRING)
+                for _ in range(max_attempts):
+                    if len(results) >= count:
+                        break
+                    try:
+                        cursor.execute("BEGIN MERNS.CREATE_RANDOM_DATA_TCKK('T'); END;")
+                        row_data = {}
+                        while True:
+                            cursor.callproc("dbms_output.get_line", (line, status))
+                            if status.getvalue() != 0:
+                                break
+                            val = line.getvalue()
+                            if val and ":" in val:
+                                key, value = val.split(":", 1)
+                                row_data[key.strip()] = value.strip()
+                        tckn = str(row_data.get("TCKN") or "").strip()
+                        if tckn and tckn not in seen_tckns:
+                            seen_tckns.add(tckn)
+                            results.append(row_data)
+                    except oracledb.DatabaseError as inner_err:
+                        err_obj, = inner_err.args
+                        print(f"Oracle MERNS tekil deneme uyarısı: {err_obj.message}")
+                        continue
+    except oracledb.DatabaseError as e:
+        error, = e.args
+        print(f"Oracle Database Error (MERNS batch): {error.message}")
+    return results
+
+
 def get_OTP():
     """CMPDB veritabanından son doğrulama SMS içerisindeki OTP kodunu döndürür (DB Sorgu Merkezi'nden okur)."""
     username, password, dsn_string = _resolve_db_connection(
