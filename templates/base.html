@@ -351,10 +351,18 @@
         pointer-events: auto;
       }
       @media (min-width: 1480px) {
-        body.locks-dock-open .main-content {
-          padding-right: 315px;
+        body.locks-dock-open .main-content > .content {
+          padding-right: 325px;
           transition: padding-right 0.22s ease;
         }
+      }
+      .top-bar {
+        flex-wrap: nowrap !important;
+        gap: 10px;
+      }
+      @media (max-width: 1320px) {
+        .topbar-search-btn kbd { display: none; }
+        .qnav-pill { padding: 5px 9px; font-size: 0.78rem; gap: 5px; }
       }
       .locks-dock-head {
         display: flex;
