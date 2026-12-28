@@ -9,10 +9,10 @@ import re
 import threading
 import webbrowser
 from datetime import timedelta
-from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for, send_from_directory
+from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for, send_from_directory, send_file
 
 from core import config, db_service
-from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, ssh_log_module, db_console_module, reservation_module, notification_module, activity_log_module
+from modules import opera_module, iccid_module, mdm_es_module, auth_module, update_module, ssh_log_module, db_console_module, reservation_module, notification_module, activity_log_module, shared_excel_mirror, auto_scheduler
 
 app = Flask(
     __name__,
@@ -28,7 +28,11 @@ app.json.ensure_ascii = False  # Türkçe karakterler JSON'da düzgün görüns�
 
 @app.context_processor
 def inject_user():
-    return {'current_user': session.get('user') or {}}
+    return {
+        'current_user': session.get('user') or {},
+        'phone_bridge_port': config.PHONE_BRIDGE_PORT,
+        'server_mode': config.SERVER_MODE,
+    }
 
 
 @app.before_request
@@ -39,8 +43,9 @@ def require_login():
 
     user = session.get('user')
     if not user:
-        # Eğer kullanıcı daha önce çıkış yapmamışsa ve yerel yapılandırmada kayıtlıysa oturumu geri yükle
-        if not session.get('logged_out'):
+        # Tek kullanıcılı Windows masaüstü modunda kayıtlı yerel oturumu geri yükle;
+        # çok kullanıcılı Linux sunucuda (SERVER_MODE=True) herkes kendi siciliyle giriş yapar.
+        if not config.SERVER_MODE and not session.get('logged_out'):
             saved_creds = config.get_user_credentials()
             if saved_creds.get('sicil') and saved_creds.get('name'):
                 session.permanent = True
@@ -128,7 +133,7 @@ def api_login():
     if not res.get('success'):
         return fail(res.get('error', 'Giriş başarısız. Lütfen bilgilerinizi kontrol ediniz.'))
 
-    # Oturumu başlat
+    # Oturumu başlat (her kullanıcı kendi tarayıcı çerezinde izole kalır)
     full_name = res.get('name') or username
     session.permanent = True
     session.pop('logged_out', None)
@@ -137,8 +142,19 @@ def api_login():
         'name': full_name
     }
 
-    # Sicil, şifre ve tam ismi yerel yapılandırmaya kalıcı olarak kaydet
-    config.save_user_session_credentials(username, password, full_name)
+    # RAM içi çok kullanıcılı oturum deposuna ekle (Linux SMB ortak alan aktarımı & otomatik kontrol için)
+    config.register_session_creds(username, password, full_name)
+
+    if config.SERVER_MODE:
+        # Merkezi sunucuda local_config'i başka kullanıcılarla ezme; sadece TestPortal boşsa doldur
+        if not config.TESTPORTAL.get('user') or not config.TESTPORTAL.get('password'):
+            config.TESTPORTAL['user'] = username
+            config.TESTPORTAL['password'] = password
+        # Yetkili kullanıcının domain kimliğiyle ortak alana (\\s0002stgc...) arka planda Excel senkronize et
+        shared_excel_mirror.trigger_smb_sync_for_user(username, password, full_name)
+    else:
+        # Yerel Windows modunda tek kullanıcı bilgisini kalıcı kaydet
+        config.save_user_session_credentials(username, password, full_name)
 
     return ok({'name': full_name, 'user': username}, message='Giriş başarılı.')
 
@@ -1249,10 +1265,46 @@ def api_activity_log_clear():
     return ok({'cleared': True}, message='İşlem logu temizlendi.')
 
 
+@app.route('/api/shared-excel/download', methods=['GET'])
+def api_shared_excel_download():
+    shared_excel_mirror.sync_excel_now()
+    path = shared_excel_mirror.get_excel_path()
+    if not path or not os.path.exists(path):
+        return fail('Excel özeti henüz oluşturulamadı.', 404)
+    return send_file(
+        path,
+        as_attachment=True,
+        download_name='Otomasyon_Kayitlari.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+
+@app.route('/api/auto-check/status', methods=['GET'])
+def api_auto_check_status():
+    return ok(auto_scheduler.get_status())
+
+
+@app.route('/api/auto-check/run', methods=['POST'])
+def api_auto_check_run():
+    res = auto_scheduler.trigger_manual_check_async()
+    if res.get('success'):
+        return ok(auto_scheduler.get_status(), message=res.get('message'))
+    return fail(res.get('error', 'Kontrol başlatılamadı.'))
+
+
 if __name__ == '__main__':
-    # threaded=True: uzun süren Playwright istekleri diğer istekleri bloklamasın
-    # host=127.0.0.1: debug modunda Werkzeug konsolu ağa açılmasın (uzaktan kod çalıştırma riski)
-    if config.IS_FROZEN:
+    # 07:00-16:00 saatlik otomatik Temiz/Kirli data kontrol zamanlayıcısını başlat
+    auto_scheduler.start_hourly_scheduler()
+
+    if config.SERVER_MODE:
+        host = os.environ.get('HOST', '0.0.0.0')
+        port = int(os.environ.get('PORT', '8081'))
+        print('=' * 60)
+        print(f'  OTOMASYON DASHBOARD (MERKEZI SUNUCU) -> http://{host}:{port}')
+        print(f'  Ortak Veri Dizini                    -> {config.SHARED_DATA_DIR}')
+        print('=' * 60)
+        app.run(debug=False, use_reloader=False, host=host, port=port, threaded=True)
+    elif config.IS_FROZEN:
         threading.Timer(1.2, lambda: webbrowser.open('http://127.0.0.1:5000')).start()
         app.run(debug=False, host='127.0.0.1', port=5000, threaded=True)
     else:

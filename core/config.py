@@ -9,10 +9,13 @@ Bireysel veriler 'local_config.json' ve 'users.json' içinde tutulur, Git'e akta
 import os
 import sys
 import json
+import threading
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 GITHUB_REPO = "Odesyus/WorkAutomation"
 IS_FROZEN = getattr(sys, "frozen", False)
+SERVER_MODE = os.environ.get("SERVER_MODE", "1" if os.name != "nt" else "0") == "1"
+PHONE_BRIDGE_PORT = int(os.environ.get("PHONE_BRIDGE_PORT", "8080"))
 
 ROOT_DIR = os.path.dirname(sys.executable) if IS_FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLE_DIR = getattr(sys, "_MEIPASS", ROOT_DIR)
@@ -77,7 +80,24 @@ URLS = {
 }
 
 # Ekip İçi Ortak Domain Paylaşım Klasörü (Hat Kilitleri, Ekip İşlem Logu & Otomatik Excel Özeti)
-SHARED_DATA_DIR = r"\\s0002stgc.turktelekom.intra\Urun_Servis_Test$\Urun_Servis_Test\_OtomasyonData"
+# Windows'ta doğrudan UNC paylaşımına yazar; Linux sunucuda yerel merkezi klasöre (data/shared_store)
+# yazar ve yetkili bir kullanıcı giriş yaptığında SMB üzerinden ortak alana da senkronize eder.
+SMB_SHARE_HOST = os.environ.get("SMB_SHARE_HOST", "s0002stgc.turktelekom.intra")
+SMB_SHARE_NAME = os.environ.get("SMB_SHARE_NAME", "Urun_Servis_Test$")
+SMB_SHARE_SUBPATH = os.environ.get("SMB_SHARE_SUBPATH", "Urun_Servis_Test/_OtomasyonData")
+SMB_DOMAIN = os.environ.get("SMB_DOMAIN", "TURKTELEKOM")
+
+if os.name == "nt":
+    SHARED_DATA_DIR = os.environ.get(
+        "SHARED_DATA_DIR",
+        r"\\s0002stgc.turktelekom.intra\Urun_Servis_Test$\Urun_Servis_Test\_OtomasyonData",
+    )
+else:
+    SHARED_DATA_DIR = os.environ.get(
+        "SHARED_DATA_DIR",
+        os.path.join(DATA_DIR, "shared_store"),
+    )
+    os.makedirs(SHARED_DATA_DIR, exist_ok=True)
 
 # Opera Kullanıcıları (Ortak / Koda gömülü)
 OPERA_USERS = {
@@ -251,6 +271,43 @@ def save_user_session_credentials(sicil, password, full_name):
 
     save_local_config(cfg)
     return cfg
+
+
+# Çok kullanıcılı sunucu modu için RAM içi oturum kimlik deposu (diske/Git'e yazılmaz)
+_SESSION_CREDS_LOCK = threading.Lock()
+_SESSION_CREDS = {}  # { sicil: { 'sicil': ..., 'password': ..., 'name': ..., 'last_seen': float } }
+
+
+def register_session_creds(sicil, password, full_name=""):
+    """Giriş yapan kullanıcının domain/TestPortal bilgisini yalnızca RAM'de tutar."""
+    import time as _t
+    key = str(sicil or "").strip()
+    if not key or not password:
+        return
+    with _SESSION_CREDS_LOCK:
+        _SESSION_CREDS[key] = {
+            "sicil": key,
+            "password": str(password),
+            "name": str(full_name or key).strip(),
+            "last_seen": _t.time(),
+        }
+
+
+def get_session_creds(sicil=None):
+    """Belirli bir sicilin (veya en son giriş yapan kullanıcının) RAM'deki bilgisini döndürür."""
+    with _SESSION_CREDS_LOCK:
+        if sicil:
+            return dict(_SESSION_CREDS.get(str(sicil).strip()) or {})
+        if not _SESSION_CREDS:
+            return {}
+        latest = max(_SESSION_CREDS.values(), key=lambda x: x.get("last_seen", 0))
+        return dict(latest)
+
+
+def get_all_session_creds():
+    """SMB senkronizasyonu için en güncel olandan başlayarak tüm aktif oturum bilgilerini döndürür."""
+    with _SESSION_CREDS_LOCK:
+        return sorted([dict(v) for v in _SESSION_CREDS.values()], key=lambda x: x.get("last_seen", 0), reverse=True)
 
 
 # Modül yüklendiğinde yerel yapılandırmayı bağla

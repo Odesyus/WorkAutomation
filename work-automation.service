@@ -1,0 +1,18 @@
+[Unit]
+Description=WorkAutomation — 7/24 Merkezi Otomasyon Dashboard (Port 8081)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/WorkAutomation
+ExecStart=/opt/WorkAutomation/venv/bin/python /opt/WorkAutomation/app.py
+Environment=SERVER_MODE=1
+Environment=HOST=0.0.0.0
+Environment=PORT=8081
+Environment=PHONE_BRIDGE_PORT=8080
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

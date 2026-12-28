@@ -31,6 +31,33 @@ _THICK_INITIALIZED = False
 MAX_ROWS_RETURN = 500
 
 
+def _current_user_sicil(explicit_sicil=None):
+    """Çok kullanıcılı sunucu modunda aktif oturumun sicil numarasını döndürür."""
+    if explicit_sicil:
+        return re.sub(r"[^A-Za-z0-9_.-]", "", str(explicit_sicil).strip())
+    if not getattr(config, "SERVER_MODE", False):
+        return ""
+    try:
+        from flask import has_request_context, session
+        if has_request_context():
+            u = (session.get("user") or {}).get("user") or ""
+            return re.sub(r"[^A-Za-z0-9_.-]", "", str(u).strip())
+    except Exception:
+        pass
+    return ""
+
+
+def _profiles_file_path(explicit_sicil=None):
+    """
+    Linux merkezi sunucu modunda (SERVER_MODE=True) her kullanıcının DB profillerini
+    kendi sicil klasöründe (config/user_profiles/<sicil>/db_profiles.json) izole tutar.
+    """
+    sicil = _current_user_sicil(explicit_sicil)
+    if sicil:
+        return os.path.join(config.CONFIG_DIR, "user_profiles", sicil, "db_profiles.json")
+    return PROFILES_FILE
+
+
 # ============================================================================
 # VARSAYILAN VERİTABANI PROFİLLERİ (AYARLAR + DOKÜMANLAR)
 # ============================================================================
@@ -43,10 +70,13 @@ DEFAULT_DB_PROFILES = []
 # PROFİL YÖNETİMİ (config/db_profiles.json + local_config.json SENKRON)
 # ============================================================================
 
-def _save_profiles_unlocked(profiles):
-    os.makedirs(os.path.dirname(PROFILES_FILE), exist_ok=True)
-    with open(PROFILES_FILE, "w", encoding="utf-8") as f:
+def _save_profiles_unlocked(profiles, path=None):
+    target = path or _profiles_file_path()
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    tmp = f"{target}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(profiles, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, target)
 
 
 def _sync_from_local_config(profile: dict):
@@ -66,7 +96,9 @@ def _sync_from_local_config(profile: dict):
 
 
 def _sync_to_local_config(cfg_key: str, user: str, password: str):
-    """bscs/cmpdb/merns DB bilgileri DB Konsolu'ndan değiştirilirse local_config.json'u da günceller."""
+    """bscs/cmpdb/merns DB bilgileri DB Konsolu'ndan değiştirilirse (tek kullanıcılı modda) local_config.json'u günceller."""
+    if getattr(config, "SERVER_MODE", False):
+        return
     if cfg_key not in ("bscs", "cmpdb", "merns"):
         return
     try:
@@ -82,13 +114,14 @@ def _sync_to_local_config(cfg_key: str, user: str, password: str):
 
 
 def load_profiles():
+    path = _profiles_file_path()
     with _PROFILES_LOCK:
-        if not os.path.exists(PROFILES_FILE):
+        if not os.path.exists(path):
             defaults = copy.deepcopy(DEFAULT_DB_PROFILES)
-            _save_profiles_unlocked(defaults)
+            _save_profiles_unlocked(defaults, path=path)
             return defaults
         try:
-            with open(PROFILES_FILE, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, list):
                     return data
@@ -158,7 +191,8 @@ def upsert_db_profile(data: dict):
     icon = str(data.get("icon", "")).strip() or "fa-database"
 
     with _PROFILES_LOCK:
-        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_DB_PROFILES)
+        _pf = _profiles_file_path()
+        profiles = json.load(open(_pf, "r", encoding="utf-8")) if os.path.exists(_pf) else copy.deepcopy(DEFAULT_DB_PROFILES)
         existing = next((x for x in profiles if x.get("id") == db_id), None) if db_id else None
         if existing:
             existing.update({
@@ -206,7 +240,8 @@ def upsert_db_profile(data: dict):
 
 def delete_db_profile(db_id: str):
     with _PROFILES_LOCK:
-        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_DB_PROFILES)
+        _pf = _profiles_file_path()
+        profiles = json.load(open(_pf, "r", encoding="utf-8")) if os.path.exists(_pf) else copy.deepcopy(DEFAULT_DB_PROFILES)
         new_profiles = [x for x in profiles if x.get("id") != db_id]
         if len(new_profiles) == len(profiles):
             return {"success": False, "error": "Veritabanı profili bulunamadı."}
@@ -228,7 +263,8 @@ def upsert_script(db_id: str, data: dict):
     is_write = bool(data.get("is_write", False)) or bool(re.match(r"^\s*(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|TRUNCATE)\b", sql, re.I))
 
     with _PROFILES_LOCK:
-        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_DB_PROFILES)
+        _pf = _profiles_file_path()
+        profiles = json.load(open(_pf, "r", encoding="utf-8")) if os.path.exists(_pf) else copy.deepcopy(DEFAULT_DB_PROFILES)
         target = next((x for x in profiles if x.get("id") == db_id), None)
         if not target:
             return {"success": False, "error": "Veritabanı profili bulunamadı."}
@@ -263,7 +299,8 @@ def upsert_script(db_id: str, data: dict):
 
 def delete_script(db_id: str, script_id: str):
     with _PROFILES_LOCK:
-        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_DB_PROFILES)
+        _pf = _profiles_file_path()
+        profiles = json.load(open(_pf, "r", encoding="utf-8")) if os.path.exists(_pf) else copy.deepcopy(DEFAULT_DB_PROFILES)
         target = next((x for x in profiles if x.get("id") == db_id), None)
         if not target:
             return {"success": False, "error": "Veritabanı profili bulunamadı."}
@@ -816,7 +853,8 @@ def import_dbeaver_connections(items: list) -> dict:
         creds_snapshot = dict(_DISCOVERED_DBEAVER_CREDS)
 
     with _PROFILES_LOCK:
-        profiles = json.load(open(PROFILES_FILE, "r", encoding="utf-8")) if os.path.exists(PROFILES_FILE) else copy.deepcopy(DEFAULT_DB_PROFILES)
+        _pf = _profiles_file_path()
+        profiles = json.load(open(_pf, "r", encoding="utf-8")) if os.path.exists(_pf) else copy.deepcopy(DEFAULT_DB_PROFILES)
         for it in items:
             name = str(it.get("name") or "").strip()
             host = str(it.get("host") or "").strip()

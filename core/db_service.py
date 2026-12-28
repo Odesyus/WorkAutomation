@@ -39,8 +39,21 @@ def _resolve_db_connection(db_id: str, default_dsn: str):
     password = ""
     dsn = default_dsn
 
-    profiles_path = os.path.join(config.CONFIG_DIR, "db_profiles.json")
-    if os.path.exists(profiles_path):
+    candidate_paths = []
+    if getattr(config, "SERVER_MODE", False):
+        try:
+            from flask import has_request_context, session
+            if has_request_context():
+                sicil = re.sub(r"[^A-Za-z0-9_.-]", "", str((session.get("user") or {}).get("user") or "").strip())
+                if sicil:
+                    candidate_paths.append(os.path.join(config.CONFIG_DIR, "user_profiles", sicil, "db_profiles.json"))
+        except Exception:
+            pass
+    candidate_paths.append(os.path.join(config.CONFIG_DIR, "db_profiles.json"))
+
+    for profiles_path in candidate_paths:
+        if not os.path.exists(profiles_path):
+            continue
         try:
             with open(profiles_path, "r", encoding="utf-8") as f:
                 profiles = json.load(f)
@@ -57,8 +70,10 @@ def _resolve_db_connection(db_id: str, default_dsn: str):
                         dsn = f"{host}:{port}/{database}" if database else f"{host}:{port}"
                     username = str(prof.get("user") or "").strip()
                     password = str(prof.get("pass") or "")
+                    if username and password:
+                        break
         except Exception as e:
-            print(f"[DB_SERVICE] db_profiles.json okuma hatası ({db_id}): {e}")
+            print(f"[DB_SERVICE] {profiles_path} okuma hatası ({db_id}): {e}")
 
     if not username or not password:
         creds = config.get_db_credentials(db_id)

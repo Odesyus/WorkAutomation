@@ -8,6 +8,9 @@ Domain Paylaşımındaki JSON Kayıtlarından Otomatik Excel Özeti (Otomasyon_K
 
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -15,9 +18,11 @@ from datetime import datetime
 from core import config
 
 _SYNC_LOCK = threading.Lock()
+_SMB_LOCK = threading.Lock()
 _PENDING_TIMER = None
 EXCEL_FILENAME = "Otomasyon_Kayitlari.xlsx"
 MAX_EXCEL_LOGS = 500
+_LAST_SMB_SYNC = {"ok": False, "time": None, "user": None, "error": "Henüz senkronize edilmedi"}
 
 
 def _shared_dir():
@@ -226,6 +231,8 @@ def sync_excel_now() -> bool:
             wb.save(tmp_xlsx)
             try:
                 os.replace(tmp_xlsx, target_xlsx)
+                if os.name != "nt":
+                    threading.Thread(target=push_excel_to_smb, args=(target_xlsx,), daemon=True).start()
                 return True
             except PermissionError:
                 # Birisi Excel'i açık tutuyorsa sessizce geç; bir sonraki işlemde güncellenir
@@ -238,6 +245,115 @@ def sync_excel_now() -> bool:
         except Exception as e:
             print(f"[EXCEL MIRROR UYARI] {e}")
             return False
+
+
+def get_excel_path() -> str:
+    """Yerel veya ortak alandaki güncel Otomasyon_Kayitlari.xlsx yolunu döndürür (yoksa üretir)."""
+    base = _shared_dir()
+    if not base:
+        return ""
+    target = os.path.join(base, EXCEL_FILENAME)
+    if not os.path.exists(target):
+        sync_excel_now()
+    return target if os.path.exists(target) else ""
+
+
+def get_smb_sync_status() -> dict:
+    return dict(_LAST_SMB_SYNC)
+
+
+def _upload_via_smbclient(local_path: str, sicil: str, password: str) -> tuple:
+    """Linux smbclient aracı ile yetkili kullanıcının domain kimliğiyle ortak alana yükler."""
+    smb_bin = shutil.which("smbclient")
+    if not smb_bin:
+        return False, "Linux sunucuda 'smbclient' kurulu değil (sudo apt install -y smbclient)."
+
+    host = getattr(config, "SMB_SHARE_HOST", "s0002stgc.turktelekom.intra")
+    share = getattr(config, "SMB_SHARE_NAME", "Urun_Servis_Test$")
+    subpath = getattr(config, "SMB_SHARE_SUBPATH", "Urun_Servis_Test/_OtomasyonData").replace("\\", "/")
+    domain = getattr(config, "SMB_DOMAIN", "TURKTELEKOM")
+
+    auth_file = None
+    try:
+        fd, auth_file = tempfile.mkstemp(prefix=".smb_auth_", suffix=".tmp")
+        os.chmod(auth_file, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as af:
+            af.write(f"username = {sicil}\npassword = {password}\ndomain = {domain}\n")
+
+        cmd_str = f'cd "{subpath}"; put "{local_path}" "{EXCEL_FILENAME}"'
+        proc = subprocess.run(
+            [smb_bin, f"//{host}/{share}", "-A", auth_file, "-c", cmd_str],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if proc.returncode == 0:
+            return True, ""
+        err = (proc.stderr or proc.stdout or "SMB yükleme hatası").strip()
+        return False, err[:240]
+    except Exception as e:
+        return False, str(e)
+    finally:
+        if auth_file and os.path.exists(auth_file):
+            try:
+                os.remove(auth_file)
+            except Exception:
+                pass
+
+
+def push_excel_to_smb(local_xlsx_path: str = "", creds: dict = None) -> bool:
+    """
+    Linux sunucudan ortak Windows paylaşımına (\\s0002stgc...) giriş yapmış yetkili
+    kullanıcının domain kimliğiyle Otomasyon_Kayitlari.xlsx dosyasını aktarır.
+    """
+    if os.name == "nt":
+        return True
+    path = local_xlsx_path or get_excel_path()
+    if not path or not os.path.exists(path):
+        return False
+
+    candidates = [creds] if (creds and creds.get("sicil") and creds.get("password")) else config.get_all_session_creds()
+    if not candidates:
+        return False
+
+    with _SMB_LOCK:
+        last_err = ""
+        for c in candidates:
+            sicil = str(c.get("sicil") or "").strip()
+            pwd = str(c.get("password") or "")
+            if not sicil or not pwd:
+                continue
+            ok_flag, err = _upload_via_smbclient(path, sicil, pwd)
+            if ok_flag:
+                _LAST_SMB_SYNC.update({
+                    "ok": True,
+                    "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "user": str(c.get("name") or sicil),
+                    "error": "",
+                })
+                return True
+            last_err = err
+        _LAST_SMB_SYNC.update({
+            "ok": False,
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "user": str(candidates[0].get("name") or candidates[0].get("sicil")),
+            "error": last_err,
+        })
+        return False
+
+
+def trigger_smb_sync_for_user(sicil: str, password: str, full_name: str = ""):
+    """Kullanıcı giriş yaptığında arka planda Excel üretip ortak alana senkronize eder."""
+    if os.name == "nt" or not sicil or not password:
+        return
+
+    def _job():
+        sync_excel_now()
+        path = get_excel_path()
+        if path:
+            push_excel_to_smb(path, creds={"sicil": sicil, "password": password, "name": full_name or sicil})
+
+    threading.Thread(target=_job, daemon=True).start()
 
 
 def trigger_excel_sync(delay_sec: float = 0.8):

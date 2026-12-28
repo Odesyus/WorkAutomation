@@ -100,6 +100,7 @@
                 <a href="/mdm-es" class="qnav-pill {{ 'active' if active_page == 'mdm' }}"><i class="fas fa-mobile-alt"></i><span>MDM/ES</span></a>
                 <a href="/ssh-logs" class="qnav-pill {{ 'active' if active_page == 'ssh_logs' }}"><i class="fas fa-terminal"></i><span>SSH</span></a>
                 <a href="/db-console" class="qnav-pill {{ 'active' if active_page == 'db_console' }}"><i class="fas fa-server"></i><span>DB</span></a>
+                <a href="#" id="qnav-phone-bridge" target="_blank" rel="noopener" class="qnav-pill" title="Uzaktan Fiziksel Telefon Kontrolü (Phone Bridge)" onclick="this.href = location.protocol + '//' + location.hostname + ':{{ phone_bridge_port }}/';"><i class="fas fa-mobile-screen-button"></i><span>Telefonlar</span></a>
             </nav>
 
             <div class="user-info" style="display: flex; align-items: center; gap: 9px;">
@@ -163,6 +164,14 @@
                                 <i class="fas fa-users-cog" style="color:#38bdf8;"></i>
                                 <span>TestPortal User Yönetimi</span>
                             </a>
+                            <a href="/api/shared-excel/download" class="profile-dd-item" title="Kullanımdaki Hatlar, Ekip Logu ve Fiziksel Data Envanterini Excel olarak indir">
+                                <i class="fas fa-file-excel" style="color:#22c55e;"></i>
+                                <span>Ortak Kayıtları İndir (.xlsx)</span>
+                            </a>
+                            <button type="button" class="profile-dd-item" onclick="closeProfileDropdown(); triggerManualAutoCheck()" title="07:00-16:00 saatlik otomatik kontrolü şimdi manuel başlat">
+                                <i class="fas fa-clock" style="color:#f59e0b;"></i>
+                                <span>Tüm Dataları Şimdi Kontrol Et</span>
+                            </button>
                             <a href="/settings" class="profile-dd-item {{ 'active' if active_page == 'settings' }}">
                                 <i class="fas fa-cog" style="color:#94a3b8;"></i>
                                 <span>Ayarlar</span>
@@ -1292,6 +1301,22 @@
         const next = !document.documentElement.classList.contains('ui-compact');
         localStorage.setItem('ui_compact_mode', next ? '1' : '0');
         applyCompactMode(next);
+      }
+
+      async function triggerManualAutoCheck() {
+        try {
+          const resp = await fetch('/api/auto-check/run', { method: 'POST' });
+          const j = await resp.json();
+          if (j.success) {
+            if (typeof showToast === 'function') showToast(j.message || 'Toplu kontrol başlatıldı.', 'success');
+            else alert(j.message || 'Toplu kontrol başlatıldı.');
+          } else {
+            if (typeof showToast === 'function') showToast(j.error || 'Kontrol başlatılamadı.', 'warning');
+            else alert(j.error || 'Kontrol başlatılamadı.');
+          }
+        } catch (e) {
+          alert('Bağlantı hatası: ' + e.message);
+        }
       }
 
       document.addEventListener('DOMContentLoaded', () => {

@@ -11,6 +11,7 @@ config/local_config.json
 config/users.json
 config/ssh_profiles.json
 config/db_profiles.json
+config/user_profiles/
 iccid_cache.json
 cleaning_queue.json
 data/
@@ -41,6 +42,7 @@ ENV/
 
 # Harici Sürücüler ve İkili Dosyalar (Kurulumla temin edilir)
 drivers/
+phone_bridge/
 instantclient_19_25/
 instantclient*/
 build/
