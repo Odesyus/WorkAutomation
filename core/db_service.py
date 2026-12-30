@@ -51,27 +51,57 @@ def _resolve_db_connection(db_id: str, default_dsn: str):
             pass
     candidate_paths.append(os.path.join(config.CONFIG_DIR, "db_profiles.json"))
 
+    # default_dsn'den (ör. 10.132.3.46:1535/BSPR) hedef host, port ve veritabanı adını çıkar
+    def_host, def_port, def_db = "", 0, ""
+    m_dsn = re.match(r"^\s*([^:/]+)(?::(\d+))?(?:/(.+))?\s*$", str(default_dsn or ""))
+    if m_dsn:
+        def_host = (m_dsn.group(1) or "").strip().lower()
+        def_port = int(m_dsn.group(2) or 0)
+        def_db = (m_dsn.group(3) or "").strip().lower()
+
+    def _find_matching_profile(profiles_list):
+        if not isinstance(profiles_list, list):
+            return None
+        # 1. Öncelik: id veya config_key birebir eşleşmesi (şifreli olan tercih edilir)
+        by_id = [p for p in profiles_list if p.get("id") == db_id or p.get("config_key") == db_id]
+        for p in by_id:
+            if str(p.get("user") or "").strip() and str(p.get("pass") or ""):
+                return p
+        # 2. Öncelik: Host + Port + Database birebir eşleşmesi (DBeaver .dbp importları için)
+        if def_host:
+            for p in profiles_list:
+                ph = str(p.get("host") or "").strip().lower()
+                pp = int(p.get("port") or 0)
+                pd = str(p.get("database") or "").strip().lower()
+                if ph == def_host and (not def_port or pp == def_port) and (not def_db or pd == def_db):
+                    if str(p.get("user") or "").strip() and str(p.get("pass") or ""):
+                        return p
+            # 3. Öncelik: Host + Database eşleşmesi (port farklıysa) veya aynı Host (BSCS gibi tekil IP)
+            for p in profiles_list:
+                ph = str(p.get("host") or "").strip().lower()
+                pd = str(p.get("database") or "").strip().lower()
+                if ph == def_host and (not def_db or pd == def_db or db_id == "bscs"):
+                    if str(p.get("user") or "").strip() and str(p.get("pass") or ""):
+                        return p
+        return by_id[0] if by_id else None
+
     for profiles_path in candidate_paths:
         if not os.path.exists(profiles_path):
             continue
         try:
             with open(profiles_path, "r", encoding="utf-8") as f:
                 profiles = json.load(f)
-            if isinstance(profiles, list):
-                prof = next(
-                    (p for p in profiles if p.get("id") == db_id or p.get("config_key") == db_id),
-                    None
-                )
-                if prof:
-                    host = str(prof.get("host") or "").strip()
-                    port = int(prof.get("port") or 1521)
-                    database = str(prof.get("database") or "").strip()
-                    if host:
-                        dsn = f"{host}:{port}/{database}" if database else f"{host}:{port}"
-                    username = str(prof.get("user") or "").strip()
-                    password = str(prof.get("pass") or "")
-                    if username and password:
-                        break
+            prof = _find_matching_profile(profiles)
+            if prof:
+                host = str(prof.get("host") or "").strip()
+                port = int(prof.get("port") or 1521)
+                database = str(prof.get("database") or "").strip()
+                if host:
+                    dsn = f"{host}:{port}/{database}" if database else f"{host}:{port}"
+                username = str(prof.get("user") or "").strip()
+                password = str(prof.get("pass") or "")
+                if username and password:
+                    break
         except Exception as e:
             print(f"[DB_SERVICE] {profiles_path} okuma hatası ({db_id}): {e}")
 
