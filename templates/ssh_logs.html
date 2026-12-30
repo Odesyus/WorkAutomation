@@ -612,6 +612,10 @@
       </select>
       <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllSshImport(true)">Yeni Olanları Seç</button>
       <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllSshImport(false)">Temizle</button>
+      <label class="btn btn-primary btn-sm" style="font-size:0.73rem; margin:0; cursor:pointer;" title="SecureCRT dışa aktarım (.xml) dosyasını yükle">
+        <i class="fa-solid fa-folder-open"></i> SecureCRT XML Seç
+        <input type="file" accept=".xml" style="display:none;" onchange="handleSshXmlUpload(this)" />
+      </label>
     </div>
     <div id="sshImportListBox" style="max-height: 330px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 9px; padding: 6px; display: flex; flex-direction: column; gap: 5px; background: #070b14;">
       <div style="padding:18px; text-align:center; color:#94a3b8; font-size:0.8rem;">Taranıyor...</div>
@@ -1342,6 +1346,32 @@
     } catch (e) {
       document.getElementById('sshImportListBox').innerHTML = `<div style="padding:16px; color:#f87171;">Hata: ${escHtml(e.message)}</div>`;
     }
+  }
+
+  async function handleSshXmlUpload(inputEl) {
+    const file = inputEl.files && inputEl.files[0];
+    if (!file) return;
+    document.getElementById('sshImportListBox').innerHTML = '<div style="padding:18px; text-align:center; color:#94a3b8; font-size:0.8rem;"><i class="fa-solid fa-spinner fa-spin"></i> SecureCRT XML okunuyor...</div>';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const resp = await fetch('/api/ssh/import/parse-xml', { method: 'POST', body: fd });
+      const json = await resp.json();
+      if (json.success && json.data) {
+        sshImportSessions = json.data.sessions || [];
+        sshImportSelectedIdx.clear();
+        sshImportSessions.forEach((s, idx) => { if (!s.already_exists) sshImportSelectedIdx.add(idx); });
+        const withPass = sshImportSessions.filter(s => s.has_password).length;
+        document.getElementById('sshImportMeta').textContent = `${file.name}: ${sshImportSessions.length} oturum okundu (${withPass} şifreli)`;
+        renderSshImportList();
+      } else {
+        showToast(json.error || 'XML dosyası okunamadı', 'error');
+        document.getElementById('sshImportListBox').innerHTML = `<div style="padding:16px; color:#f87171;">${escHtml(json.error || 'Okunamadı')}</div>`;
+      }
+    } catch (e) {
+      showToast('XML yükleme hatası: ' + e.message, 'error');
+    }
+    inputEl.value = '';
   }
 
   function closeSshImportModal() {

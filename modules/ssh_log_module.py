@@ -955,6 +955,99 @@ def discover_ssh_sessions() -> dict:
     return {"success": True, "sessions": items, "counts": counts}
 
 
+def parse_securecrt_xml_bytes(raw_bytes: bytes, filename: str = "export.xml") -> dict:
+    """
+    SecureCRT (VanDyke) XML dışa aktarım dosyasından (<key name="Sessions">) tüm SSH
+    oturumlarını okur, Password V2 / Password şifrelerini içe aktarım için önbelleğe alır.
+    """
+    import xml.etree.ElementTree as ET
+
+    if not raw_bytes:
+        return {"success": False, "error": "Yüklenen XML dosyası boş."}
+
+    try:
+        root = ET.fromstring(raw_bytes)
+    except Exception as e:
+        return {"success": False, "error": f"Geçersiz XML dosyası: {e}"}
+
+    profiles = load_profiles()
+    existing_hosts = set()
+    for s in profiles:
+        dh = str(s.get("default_host") or "").strip().lower()
+        dp = int(s.get("default_port") or 22)
+        if dh:
+            existing_hosts.add((dh, dp))
+        for a in s.get("actions", []):
+            ah = str(a.get("host") or "").strip().lower()
+            ap = int(a.get("port") or 22)
+            if ah:
+                existing_hosts.add((ah, ap))
+
+    sess_root = next((k for k in root.findall("key") if k.attrib.get("name") == "Sessions"), None)
+    if sess_root is None:
+        return {"success": False, "error": "XML içinde SecureCRT <key name='Sessions'> bölümü bulunamadı."}
+
+    items = []
+    seen = set()
+    enc_map = {}
+
+    def _walk(node, folder_parts):
+        vals = {}
+        for el in node:
+            if el.tag in ("string", "dword"):
+                kname = el.attrib.get("name", "")
+                if kname:
+                    vals[kname] = (el.text or "").strip()
+
+        host = vals.get("Hostname", "").strip()
+        proto = vals.get("Protocol Name", "SSH2").strip().upper()
+        if host and ("SSH" in proto or not proto):
+            sess_name = node.attrib.get("name", "").strip() or host
+            folder = "/".join(folder_parts[:-1]) if len(folder_parts) > 1 else ""
+            raw_port = vals.get("[SSH2] Port") or vals.get("Port") or "22"
+            try:
+                port = int(raw_port, 16) if raw_port.lower().startswith("0x") else int(raw_port)
+            except Exception:
+                port = 22
+            if port <= 0 or port > 65535:
+                port = 22
+            user = vals.get("Username", "").strip()
+            raw_enc = vals.get("Password V2") or vals.get("Password") or ""
+
+            sig = ("SecureCRT", sess_name.lower(), host.lower(), port, user.lower())
+            if sig not in seen:
+                seen.add(sig)
+                if raw_enc:
+                    enc_map[sig] = raw_enc
+                items.append({
+                    "name": sess_name,
+                    "host": host,
+                    "port": port,
+                    "user": user,
+                    "folder": folder,
+                    "source": "SecureCRT",
+                    "has_password": bool(raw_enc),
+                    "already_exists": (host.lower(), port) in existing_hosts,
+                })
+
+        for ch in node.findall("key"):
+            cname = ch.attrib.get("name", "").strip()
+            _walk(ch, folder_parts + ([cname] if cname else []))
+
+    _walk(sess_root, [])
+
+    with _DISCOVERED_PASSWORDS_LOCK:
+        _DISCOVERED_ENCRYPTED_PASSWORDS.update(enc_map)
+
+    items.sort(key=lambda x: (x["already_exists"], x["folder"].lower(), x["name"].lower()))
+    return {
+        "success": True,
+        "sessions": items,
+        "counts": {"SecureCRT": len(items)},
+        "filename": filename,
+    }
+
+
 def import_ssh_sessions(items: list) -> dict:
     """Seçilen SSH oturumlarını config/ssh_profiles.json'a ekler (SecureCRT şifrelerini deşifre ederek aktarır)."""
     if not isinstance(items, list) or not items:

@@ -1005,6 +1005,17 @@ def api_ssh_import_discover():
     return ok(ssh_log_module.discover_ssh_sessions())
 
 
+@app.route('/api/ssh/import/parse-xml', methods=['POST'])
+def api_ssh_import_parse_xml():
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return fail('Lütfen bir SecureCRT .xml dosyası seçin.')
+    res = ssh_log_module.parse_securecrt_xml_bytes(f.read(), filename=f.filename)
+    if res.get('success'):
+        return ok(res)
+    return fail(res.get('error', 'XML dosyası okunamadı.'))
+
+
 @app.route('/api/ssh/import/apply', methods=['POST'])
 def api_ssh_import_apply():
     d = body()
