@@ -221,6 +221,8 @@ def _register_on_mdm(p, imei, imsi, msisdn, manufacturer, model, task_id, base_p
 
 def _bring_chrome_to_foreground():
     """Windows üzerinde açılan ES Chrome penceresini en öne getirir ve maksimize eder."""
+    if os.name != 'nt':
+        return
     try:
         import ctypes
         from ctypes import wintypes
@@ -265,14 +267,16 @@ def _register_on_es(p, imei, imsi, msisdn, manufacturer, model, task_id, base_pr
     tasks[task_id]['message'] = 'ES: Kalıcı tarayıcı oturumu açılıyor...'
 
     os.makedirs(ES_PROFILE_DIR, exist_ok=True)
-    context = p.chromium.launch_persistent_context(
-        user_data_dir=ES_PROFILE_DIR,
-        channel='chrome',
-        headless=True,
-        viewport={'width': 1280, 'height': 800},
-        ignore_https_errors=True,
-        args=['--ignore-certificate-errors', '--window-size=1280,800']
-    )
+    launch_kwargs = {
+        'user_data_dir': ES_PROFILE_DIR,
+        'headless': True,
+        'viewport': {'width': 1280, 'height': 800},
+        'ignore_https_errors': True,
+        'args': ['--ignore-certificate-errors', '--window-size=1280,800'],
+    }
+    if os.name == 'nt':
+        launch_kwargs['channel'] = 'chrome'
+    context = p.chromium.launch_persistent_context(**launch_kwargs)
     page = context.pages[0] if context.pages else context.new_page()
     tasks[task_id]['_page'] = page
     try:
