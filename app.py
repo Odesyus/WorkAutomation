@@ -33,6 +33,7 @@ def inject_user():
         'current_user': session.get('user') or {},
         'phone_bridge_port': config.PHONE_BRIDGE_PORT,
         'server_mode': config.SERVER_MODE,
+        'app_version': config.get_app_version_info(),
     }
 
 

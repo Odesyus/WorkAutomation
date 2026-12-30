@@ -1350,6 +1350,15 @@
         setInterval(() => refreshNotifications(true), 15000);
       });
     </script>
+    <!-- Sol Alt Otomatik Sürüm Rozeti -->
+    <div id="appVersionBadge" title="{{ (app_version.date ~ ' — ' ~ app_version.subject) if app_version and app_version.subject else 'Otomasyon Dashboard' }}" style="position:fixed; left:12px; bottom:10px; z-index:35; padding:4px 10px; border-radius:99px; background:rgba(13,21,38,0.86); border:1px solid rgba(56,189,248,0.28); color:#94a3b8; font-size:0.72rem; font-family:Consolas,monospace; backdrop-filter:blur(8px); display:inline-flex; align-items:center; gap:6px; user-select:none; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
+      <span style="width:6px; height:6px; border-radius:50%; background:#22c55e; display:inline-block;"></span>
+      <span style="color:#e2e8f0; font-weight:600;">{{ app_version.short if app_version else 'v2.0' }}</span>
+      {% if app_version and app_version.commit %}
+      <span style="color:#38bdf8;">{{ app_version.commit }}</span>
+      {% endif %}
+    </div>
+
     {% block scripts %}{% endblock %}
 </body>
 </html>

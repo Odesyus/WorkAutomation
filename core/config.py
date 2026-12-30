@@ -11,11 +11,52 @@ import sys
 import json
 import threading
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0"
 GITHUB_REPO = "Odesyus/WorkAutomation"
 IS_FROZEN = getattr(sys, "frozen", False)
 SERVER_MODE = os.environ.get("SERVER_MODE", "1" if os.name != "nt" else "0") == "1"
 PHONE_BRIDGE_PORT = int(os.environ.get("PHONE_BRIDGE_PORT", "8080"))
+
+_VERSION_CACHE = None
+
+
+def get_app_version_info():
+    """Git commit sayisi ve kisa hash'ten otomatik guncellenen surum bilgisini dondurur."""
+    global _VERSION_CACHE
+    if _VERSION_CACHE is not None:
+        return _VERSION_CACHE
+
+    info = {
+        "short": f"v{APP_VERSION}.0",
+        "commit": "",
+        "date": "",
+        "subject": "",
+        "display": f"v{APP_VERSION}.0",
+    }
+    try:
+        import subprocess
+        kw = {"capture_output": True, "text": True, "timeout": 3, "cwd": ROOT_DIR}
+        if os.name == "nt":
+            kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        rc_cnt = subprocess.run(["git", "rev-list", "--count", "HEAD"], **kw)
+        rc_log = subprocess.run(["git", "log", "-1", "--format=%h|%cd|%s", "--date=format:%d.%m.%Y %H:%M"], **kw)
+        if rc_cnt.returncode == 0 and rc_log.returncode == 0:
+            cnt = (rc_cnt.stdout or "").strip()
+            parts = (rc_log.stdout or "").strip().split("|", 2)
+            sha = parts[0] if len(parts) > 0 else ""
+            dt = parts[1] if len(parts) > 1 else ""
+            subj = parts[2] if len(parts) > 2 else ""
+            if cnt.isdigit():
+                info["short"] = f"v{APP_VERSION}.{cnt}"
+            info["commit"] = sha
+            info["date"] = dt
+            info["subject"] = subj
+            info["display"] = f"{info['short']} • {sha}" if sha else info["short"]
+    except Exception:
+        pass
+
+    _VERSION_CACHE = info
+    return info
 
 ROOT_DIR = os.path.dirname(sys.executable) if IS_FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLE_DIR = getattr(sys, "_MEIPASS", ROOT_DIR)
