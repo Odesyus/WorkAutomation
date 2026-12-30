@@ -1113,6 +1113,17 @@ def api_db_dbeaver_parse():
     return ok({'connections': conns})
 
 
+@app.route('/api/db/dbeaver/parse-dbp', methods=['POST'])
+def api_db_dbeaver_parse_dbp():
+    f = request.files.get('file')
+    if not f or not f.filename:
+        return fail('Lütfen bir .dbp dosyası seçin.')
+    res = db_console_module.parse_dbeaver_dbp_bytes(f.read(), filename=f.filename)
+    if res.get('success'):
+        return ok(res)
+    return fail(res.get('error', '.dbp dosyası okunamadı.'))
+
+
 @app.route('/api/db/dbeaver/import', methods=['POST'])
 def api_db_dbeaver_import():
     d = body()

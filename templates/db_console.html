@@ -514,9 +514,9 @@
       <div style="display:flex; gap:6px; align-items:center;">
         <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllDbeaver(true)">Yeni Olanları Seç</button>
         <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.73rem;" onclick="toggleAllDbeaver(false)">Temizle</button>
-        <label class="btn btn-secondary btn-sm" style="font-size:0.73rem; margin:0; cursor:pointer;" title="Farklı bir konumdaki data-sources.json dosyasını seç">
-          <i class="fa-solid fa-folder-open"></i> JSON Seç
-          <input type="file" accept=".json" style="display:none;" onchange="handleDbeaverFileUpload(this)" />
+        <label class="btn btn-secondary btn-sm" style="font-size:0.73rem; margin:0; cursor:pointer;" title="DBeaver dışa aktarım (.dbp) veya data-sources.json dosyasını seç">
+          <i class="fa-solid fa-folder-open"></i> .dbp / JSON Seç
+          <input type="file" accept=".dbp,.zip,.json" style="display:none;" onchange="handleDbeaverFileUpload(this)" />
         </label>
       </div>
     </div>
@@ -1148,24 +1148,35 @@
     const file = inputEl.files && inputEl.files[0];
     if (!file) return;
     try {
-      const txt = await file.text();
-      const rawJson = JSON.parse(txt);
-      const resp = await fetch('/api/db/dbeaver/parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ raw_json: rawJson, workspace: file.name })
-      });
+      const lowerName = (file.name || '').toLowerCase();
+      let resp;
+      if (lowerName.endsWith('.dbp') || lowerName.endsWith('.zip')) {
+        const fd = new FormData();
+        fd.append('file', file);
+        resp = await fetch('/api/db/dbeaver/parse-dbp', { method: 'POST', body: fd });
+      } else {
+        const txt = await file.text();
+        const rawJson = JSON.parse(txt);
+        resp = await fetch('/api/db/dbeaver/parse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ raw_json: rawJson, workspace: file.name })
+        });
+      }
       const json = await resp.json();
       if (json.success && json.data) {
         dbeaverConnections = json.data.connections || [];
         dbeaverSelectedIdx.clear();
-        document.getElementById('dbeaverStatusMeta').textContent = `${file.name} dosyasından ${dbeaverConnections.length} bağlantı okundu`;
+        // Yeni olanları otomatik seç
+        dbeaverConnections.forEach((c, idx) => { if (!c.already_exists) dbeaverSelectedIdx.add(idx); });
+        const withPass = dbeaverConnections.filter(c => c.has_password).length;
+        document.getElementById('dbeaverStatusMeta').textContent = `${file.name} dosyasından ${dbeaverConnections.length} bağlantı okundu (${withPass} şifreli)`;
         renderDbeaverList();
       } else {
         showToast(json.error || 'Dosya okunamadı', 'error');
       }
     } catch (e) {
-      showToast('Geçersiz JSON dosyası: ' + e.message, 'error');
+      showToast('Dosya okuma hatası: ' + e.message, 'error');
     }
     inputEl.value = '';
   }

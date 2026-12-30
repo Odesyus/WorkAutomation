@@ -40,7 +40,7 @@ fi
 
 echo "[3/3] Playwright Chromium kontrol ediliyor..."
 if [ ! -d "drivers/ms-playwright" ]; then
-  ./venv/bin/playwright install chromium || echo "[UYARI] Chromium internetten indirilemedi — offline drivers/ms-playwright kopyalayabilirsiniz."
+  NODE_TLS_REJECT_UNAUTHORIZED=0 ./venv/bin/playwright install chromium || echo "[UYARI] Chromium internetten indirilemedi — offline drivers/ms-playwright kopyalayabilirsiniz."
 fi
 
 chmod +x start_linux.sh install_linux.sh

@@ -837,6 +837,90 @@ def discover_dbeaver_connections() -> dict:
     }
 
 
+def parse_dbeaver_dbp_bytes(raw_bytes: bytes, filename: str = "export.dbp") -> dict:
+    """
+    DBeaver .dbp (ZIP) dışa aktarım paketinden tüm data-sources.json ve
+    credentials-config.json dosyalarını okur, kayıtlı kullanıcı adı/şifreleri
+    otomatik deşifre ederek içe aktarmaya hazır liste döndürür.
+    """
+    import tempfile
+    import zipfile
+
+    if not raw_bytes:
+        return {"success": False, "error": "Yüklenen .dbp dosyası boş."}
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except Exception as e:
+        return {"success": False, "error": f"Geçersiz .dbp / ZIP dosyası: {e}"}
+
+    all_items = []
+    seen_sig = set()
+    creds_cache = {}
+    found_files = 0
+
+    with zf:
+        names = zf.namelist()
+        ds_entries = [n for n in names if n.endswith("/data-sources.json") or n == "data-sources.json"]
+        if not ds_entries:
+            return {"success": False, "error": ".dbp paketi içinde data-sources.json bulunamadı."}
+
+        for ds_name in ds_entries:
+            found_files += 1
+            dir_prefix = ds_name.rsplit("/", 1)[0] if "/" in ds_name else ""
+            parts = [p for p in dir_prefix.split("/") if p]
+            ws_name = parts[-2] if len(parts) >= 2 and parts[-1] == ".dbeaver" else (parts[-1] if parts else filename)
+
+            # Aynı .dbeaver klasöründe credentials-config.json varsa deşifre et
+            ws_creds = {}
+            cred_entry = f"{dir_prefix}/credentials-config.json" if dir_prefix else "credentials-config.json"
+            if cred_entry in names:
+                tmp_path = None
+                try:
+                    fd, tmp_path = tempfile.mkstemp(prefix=".dbp_cred_", suffix=".json")
+                    os.chmod(tmp_path, 0o600)
+                    with os.fdopen(fd, "wb") as tf:
+                        tf.write(zf.read(cred_entry))
+                    ws_creds = decrypt_dbeaver_credentials_file(tmp_path)
+                except Exception as ce:
+                    print(f"[DBEAVER DBP CRED UYARI] {cred_entry}: {ce}")
+                finally:
+                    if tmp_path and os.path.exists(tmp_path):
+                        try:
+                            os.remove(tmp_path)
+                        except Exception:
+                            pass
+
+            try:
+                raw_json = json.loads(zf.read(ds_name).decode("utf-8"))
+                for item in parse_dbeaver_data_sources(raw_json, workspace_name=ws_name):
+                    cid = item.get("dbeaver_id", "")
+                    cred = ws_creds.get(cid, {})
+                    c_user = cred.get("user", "")
+                    c_pass = cred.get("password", "")
+                    item["user"] = c_user
+                    item["has_password"] = bool(c_pass)
+                    if c_user or c_pass:
+                        creds_cache[(ws_name.lower(), cid)] = {"user": c_user, "password": c_pass}
+
+                    sig = (item["name"].lower(), item["host"].lower(), item["port"], item["database"].lower())
+                    if sig not in seen_sig:
+                        seen_sig.add(sig)
+                        all_items.append(item)
+            except Exception as e:
+                print(f"[DBEAVER DBP PARSE UYARI] {ds_name}: {e}")
+
+    with _DISCOVERED_DBEAVER_CREDS_LOCK:
+        _DISCOVERED_DBEAVER_CREDS.update(creds_cache)
+
+    all_items.sort(key=lambda x: (x["already_exists"], x["workspace"].lower(), x["name"].lower()))
+    return {
+        "success": True,
+        "files_found": found_files,
+        "connections": all_items,
+    }
+
+
 def import_dbeaver_connections(items: list) -> dict:
     """Seçilen DBeaver bağlantılarını DB Sorgu Merkezi'ne ekler (kayıtlı kullanıcı adı ve şifreleri deşifre ederek aktarır)."""
     if not isinstance(items, list) or not items:
