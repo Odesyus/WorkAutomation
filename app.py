@@ -23,6 +23,7 @@ app.secret_key = config.get_secret_key()
 app.permanent_session_lifetime = timedelta(days=3650)  # Sınırsız / 10 yıl oturum süresi
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['TEMPLATES_AUTO_RELOAD'] = True
 app.json.ensure_ascii = False  # Türkçe karakterler JSON'da düzgün görünsün
 
 
